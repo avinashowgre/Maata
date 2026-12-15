@@ -1,0 +1,27 @@
+{
+  "name": "maata-local-prototype",
+  "version": "0.2.3",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node --test tests/*.test.mjs",
+    "test:visual": "playwright test --project=mobile --project=tablet --project=desktop",
+    "test:visual:update": "playwright test --project=mobile --project=tablet --project=desktop --update-snapshots=all",
+    "test:visual:ui": "playwright test --ui",
+    "test:visual:report": "playwright show-report",
+    "test:e2e": "playwright test --project=live-flow",
+    "build": "node scripts/build.mjs",
+    "check": "node scripts/check.mjs",
+    "test:ci": "node --test tests/*.test.mjs"
+  },
+  "engines": {
+    "node": ">=22.13"
+  },
+  "optionalDependencies": {
+    "ws": "^8.18.0"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.57.0"
+  }
+}

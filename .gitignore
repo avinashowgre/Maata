@@ -1,0 +1,14 @@
+node_modules/
+playwright-report/
+test-results/
+playwright/.cache/
+.env
+*.pem
+
+dist/
+.env.*
+!.env.example
+
+*.db
+*.db-*
+/data/
