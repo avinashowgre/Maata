@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.3.0
+
+### Added
+- Hybrid iPhone and Android app in `mobile/` (Capacitor 8), using the same client as the website, with Android back button, notch spacing, icons and splash screen.
+- `MAATA_APP_ORIGINS`: origins of the installed apps allowed to use the chat API. The moderation API refuses them.
+- Manual GitHub workflow that builds an Android test APK and, optionally, an iPhone simulator build.
+
+Not yet compiled or run on a device. See `mobile/README.md` for App Store risks and remaining steps.
+
 ## 0.2.4
 
 ### Fixed

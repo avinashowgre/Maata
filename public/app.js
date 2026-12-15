@@ -2,6 +2,8 @@
 // markup changes, so updates never steal focus, drop typed text or move the scroll position.
 const root = document.querySelector('#app');
 const $ = s => document.querySelector(s);
+// Empty on the web (same origin). In the installed app the build writes the server address into a meta tag.
+const server = $('meta[name=maata-server]')?.content || '';
 
 let config = { inviteRequired: false };
 let token = localStorage.getItem('maata.session') || '';
@@ -48,7 +50,7 @@ if (tabs) tabs.onmessage = async e => {
 
 /* ---------- Server ---------- */
 async function api(path, data) {
-  const r = await fetch('/api/' + path, {
+  const r = await fetch(server + '/api/' + path, {
     method: data === undefined ? 'GET' : 'POST',
     headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
     ...(data === undefined ? {} : { body: JSON.stringify(data) }),
@@ -64,8 +66,8 @@ function scheduleRefresh() { clearTimeout(refreshTimer); refreshTimer = setTimeo
 function connectSocket() {
   if (!token || expired || (socket && socket.readyState < 2)) return;
   clearTimeout(reconnectTimer);
-  const url = new URL('/realtime', location.href);
-  url.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
+  const url = new URL('/realtime', server || location.href);
+  url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
   const ws = new WebSocket(url);
   socket = ws;
   socketReady = false;
@@ -470,4 +472,16 @@ setInterval(() => {
 }, 1000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { connectSocket(); refresh(); } });
 window.addEventListener('online', () => { connectSocket(); refresh(); });
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
+
+// Installed app only: Android back button, and reconnecting when the app returns to the foreground.
+const native = window.Capacitor?.isNativePlatform?.() ? window.Capacitor.Plugins?.App : null;
+native?.addListener('backButton', () => {
+  const open = [...document.querySelectorAll('dialog[open]')].at(-1);
+  if (open) open.close();
+  else if (me && peer) go('Chats');
+  else if (me && tab !== 'Discover') go('Discover');
+  else native.minimizeApp();
+});
+native?.addListener('resume', () => { connectSocket(); refresh(); });
+
+if (!server && 'serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});

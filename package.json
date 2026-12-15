@@ -1,6 +1,6 @@
 {
   "name": "maata-local-prototype",
-  "version": "0.2.4",
+  "version": "0.3.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -12,6 +12,7 @@
     "test:visual:report": "playwright show-report",
     "test:e2e": "playwright test --project=live-flow",
     "build": "node scripts/build.mjs",
+    "build:app": "node mobile/scripts/build-web.mjs",
     "check": "node scripts/check.mjs",
     "test:ci": "node --test tests/*.test.mjs"
   },

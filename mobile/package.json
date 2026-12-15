@@ -1,0 +1,29 @@
+{
+  "name": "maata-mobile",
+  "version": "0.3.0",
+  "private": true,
+  "description": "iPhone and Android shells for the Maata web client",
+  "scripts": {
+    "build": "node scripts/build-web.mjs",
+    "add:android": "cap add android && npm run icons -- --android && npm run harden",
+    "add:ios": "cap add ios && npm run icons -- --ios",
+    "icons": "capacitor-assets generate --iconBackgroundColor #38bdf8 --splashBackgroundColor #f0f9ff",
+    "harden": "node scripts/harden-android.mjs",
+    "sync": "cap sync",
+    "android": "cap sync android && cap open android",
+    "ios": "cap sync ios && cap open ios"
+  },
+  "dependencies": {
+    "@capacitor/android": "^8.0.0",
+    "@capacitor/app": "^8.0.0",
+    "@capacitor/core": "^8.0.0",
+    "@capacitor/ios": "^8.0.0"
+  },
+  "devDependencies": {
+    "@capacitor/assets": "^3.0.5",
+    "@capacitor/cli": "^8.0.0"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

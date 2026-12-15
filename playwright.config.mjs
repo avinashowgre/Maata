@@ -25,6 +25,6 @@ export default defineConfig({
     {name:'mobile', testMatch:'**/screens.spec.mjs', use:{viewport:{width:390,height:844},isMobile:true,hasTouch:true}},
     {name:'tablet', testMatch:'**/screens.spec.mjs', use:{viewport:{width:768,height:1024},hasTouch:true}},
     {name:'desktop', testMatch:'**/screens.spec.mjs', use:{viewport:{width:1440,height:900}}},
-    {name:'live-flow', testMatch:['**/live.spec.mjs','**/regressions.spec.mjs'], use:{viewport:{width:1440,height:900}}},
+    {name:'live-flow', testMatch:['**/live.spec.mjs','**/regressions.spec.mjs','**/app.spec.mjs'], use:{viewport:{width:1440,height:900}}},
   ],
 });

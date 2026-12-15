@@ -1,6 +1,6 @@
-# Maata v0.2.4: engineering beta candidate (not public-release ready)
+# Maata v0.3.0: engineering beta candidate (not public-release ready)
 
-Consent-first, text-only, one-to-one chat. Maata is an installable web app (PWA): one Node server and one responsive web client for phone, tablet and desktop. It is not a native or hybrid app.
+Consent-first, text-only, one-to-one chat. Maata is an installable web app (PWA): one Node server and one responsive web client for phone, tablet and desktop. The same client also runs as a hybrid iPhone/Android app; see [mobile/README.md](mobile/README.md).
 
 **Messages are not end-to-end encrypted.** Use synthetic data only. Read [BETA_HANDOFF.md](BETA_HANDOFF.md) before deploying, and [CHANGELOG.md](CHANGELOG.md) for what changed.
 

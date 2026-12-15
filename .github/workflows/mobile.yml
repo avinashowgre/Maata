@@ -1,0 +1,70 @@
+# Builds installable test versions of the app. Run it by hand from the Actions tab.
+# Nothing is signed for, or sent to, the app stores.
+name: Mobile test builds
+on:
+  workflow_dispatch:
+    inputs:
+      server:
+        description: Maata server address, for example https://chat.example.com
+        required: true
+        type: string
+      ios:
+        description: Also build for the iPhone simulator (macOS minutes cost more on private repos)
+        type: boolean
+        default: false
+permissions:
+  contents: read
+env:
+  MAATA_APP_SERVER: ${{ inputs.server }}
+defaults:
+  run:
+    working-directory: mobile
+jobs:
+  android:
+    name: Android test APK
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: npm install
+      - run: npm run build
+      - run: "[ -d android ] || npm run add:android"
+      - run: npm run harden
+      - run: npx cap sync android
+      - run: ./gradlew assembleDebug
+        working-directory: mobile/android
+      - uses: actions/upload-artifact@v4
+        with:
+          name: maata-android-test
+          path: mobile/android/app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 14
+          if-no-files-found: error
+  ios:
+    name: iPhone simulator build
+    if: inputs.ios
+    runs-on: macos-26
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install
+      - run: npm run build
+      - run: "[ -d ios ] || npm run add:ios"
+      - run: npx cap sync ios
+      - run: xcodebuild -project App.xcodeproj -scheme App -sdk iphonesimulator -configuration Debug -derivedDataPath build CODE_SIGNING_ALLOWED=NO build
+        working-directory: mobile/ios/App
+      - uses: actions/upload-artifact@v4
+        with:
+          name: maata-ios-simulator
+          path: mobile/ios/App/build/Build/Products/Debug-iphonesimulator/App.app
+          retention-days: 14
+          if-no-files-found: error

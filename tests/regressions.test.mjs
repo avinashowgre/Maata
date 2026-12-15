@@ -166,3 +166,41 @@ test('a v0.2.3 database is upgraded in place', async () => {
     }
   } finally { await rm(dir, { recursive: true, force: true }); }
 });
+
+test('installed app origins: allowed for chat, never for moderation, and others refused', () => withServer({ MAATA_APP_ORIGINS: 'capacitor://localhost,https://localhost' }, async ({ base, call }) => {
+  for (const Origin of ['capacitor://localhost', 'https://localhost']) {
+    const pre = await fetch(base + '/api/register', { method: 'OPTIONS', headers: { Origin, 'Access-Control-Request-Method': 'POST' } });
+    assert.equal(pre.status, 204);
+    assert.equal(pre.headers.get('access-control-allow-origin'), Origin);
+    assert.equal((await fetch(base + '/api/config', { headers: { Origin } })).headers.get('access-control-allow-origin'), Origin);
+    assert.equal((await call('admin/reports', undefined, ADMIN, { Origin }))[0], 403);
+  }
+  const bad = { Origin: 'https://evil.example' };
+  const pre = await fetch(base + '/api/register', { method: 'OPTIONS', headers: bad });
+  assert.equal(pre.headers.get('access-control-allow-origin'), null);
+  assert.equal((await call('register', { name: 'Mallory', adult: true, agree: true }, '', bad))[0], 403);
+}));
+
+test('app bundle: https only, no moderation page, Android backup disabled', async () => {
+  const { build } = await import('../mobile/scripts/build-web.mjs');
+  const { mkdir, readFile, readdir, writeFile } = await import('node:fs/promises');
+  const dir = await mkdtemp(path.join(tmpdir(), 'maata-'));
+  try {
+    const www = path.join(dir, 'www');
+    await assert.rejects(build('http://chat.example.com', www));
+    await assert.rejects(build('', www));
+    await build('https://chat.example.com', www);
+    assert.deepEqual((await readdir(www)).sort(), ['app.js', 'icon-192.png', 'icon-512.png', 'index.html', 'style.css']);
+    assert.match(await readFile(path.join(www, 'index.html'), 'utf8'), /connect-src 'self' https:\/\/chat\.example\.com wss:\/\/chat\.example\.com/);
+    const main = path.join(dir, 'main');
+    await mkdir(main);
+    await writeFile(path.join(main, 'AndroidManifest.xml'), '<manifest><application android:allowBackup="true" android:label="x"><activity/></application></manifest>');
+    for (let i = 0; i < 2; i++) {
+      const child = spawn(process.execPath, ['mobile/scripts/harden-android.mjs', main]);
+      assert.equal((await once(child, 'exit'))[0], 0);
+    }
+    const xml = await readFile(path.join(main, 'AndroidManifest.xml'), 'utf8');
+    assert.equal(xml.match(/allowBackup="false"/g).length, 1);
+    assert.equal(xml.match(/dataExtractionRules=/g).length, 1);
+  } finally { await rm(dir, { recursive: true, force: true }); }
+});

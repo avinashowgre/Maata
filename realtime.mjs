@@ -1,12 +1,12 @@
 // Local prototype: transport only, not E2EE. Use maintained ws, never custom framing.
 import { WebSocketServer, WebSocket } from 'ws';
-export async function attachRealtime(server,{originFor,auth,active,api,users,sessions,rate,clientIp}){
+export async function attachRealtime(server,{originOk,auth,active,api,users,sessions,rate,clientIp}){
  const wss=new WebSocketServer({noServer:true,maxPayload:16384,perMessageDeflate:false,clientTracking:true});
  const peers=new Map();
  function send(ws,data){if(ws.readyState!==WebSocket.OPEN)return;if(ws.bufferedAmount>65536){ws.close(1013,'Slow connection');return;}ws.send(JSON.stringify(data));}
  function notify(ids){for(const [ws,ctx] of peers){if(!ctx.id)continue;const u=users.get(ctx.id);if(!u||u.deleted||sessions.get(ctx.token)!==ctx.id){ws.close(1008,'Session revoked');continue;}if(!ids||ids.includes(ctx.id))send(ws,{type:'changed'});}}
  server.on('upgrade',(req,socket,head)=>{
-  try{if(req.url!=='/realtime'||req.headers.origin!==originFor(req)||wss.clients.size>=200)throw Error();rate('upgrade:'+clientIp(req),60,60000);wss.handleUpgrade(req,socket,head,ws=>wss.emit('connection',ws,req));}catch{socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');}
+  try{if(req.url!=='/realtime'||!originOk(req)||wss.clients.size>=200)throw Error();rate('upgrade:'+clientIp(req),60,60000);wss.handleUpgrade(req,socket,head,ws=>wss.emit('connection',ws,req));}catch{socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');}
  });
  wss.on('connection',(ws,req)=>{
   const ip=clientIp(req);const ctx={id:null,token:null,alive:true,working:false};peers.set(ws,ctx);
