@@ -1,4 +1,6 @@
-# Maata v0.2.3 — beta handoff
+# Maata beta handoff
+
+> Written for v0.2.3. v0.2.4 replaces snapshot storage with per-record encrypted rows, adds `MAATA_TRUST_PROXY`, and has passed WebSocket and Chromium browser tests. See CHANGELOG.md.
 
 ## Decision: feature freeze; public launch NO-GO
 This is a hardened engineering candidate, not production-ready software. No new user-facing features, except private invitation gating to prevent accidental public exposure. Existing sky-blue UI, text-only consent flow and local history remain. No GIFs, calls or files. Pilot mode is for invited adult engineering testers after operator review, not a substitute for public beta security gates.
@@ -33,7 +35,7 @@ npm start
 Use a local password manager to retain the key safely. Do not commit it or the DB.
 
 ## Deployment configuration (engineering pilot only)
-A single Node service behind HTTPS with WebSocket upgrade forwarding, durable private volume, controlled ingress, and no shared DB writers. Set `MAATA_MODE=pilot`, `MAATA_ORIGIN=https://your-host`, `MAATA_REQUIRE_WS=1`, `MAATA_DB=/private-volume/maata.db`, `MAATA_STORAGE_KEY` (64 hex characters), `MAATA_ADMIN_TOKEN` (random >=32 characters), `MAATA_INVITES` (comma-separated independent random codes >=24 characters, one per tester), `MAATA_HOST=127.0.0.1` (or private container interface with ingress protected), `PORT=4173`. Use secure environment secret injection. Do not expose the local prototype mode or admin interface to the internet. Configure admin access behind a separate authenticated operator boundary. No provider account or deployment target has been selected or verified. Do not use real sensitive messages in this build.
+A single Node service behind HTTPS with WebSocket upgrade forwarding, durable private volume, controlled ingress, and no shared DB writers. Set `MAATA_MODE=pilot`, `MAATA_ORIGIN=https://your-host`, `MAATA_REQUIRE_WS=1`, `MAATA_DB=/private-volume/maata.db`, `MAATA_STORAGE_KEY` (64 hex characters), `MAATA_ADMIN_TOKEN` (random >=32 characters), `MAATA_INVITES` (comma-separated independent random codes >=24 characters, one per tester), `MAATA_HOST=127.0.0.1` (or private container interface with ingress protected), `PORT=4173`, `MAATA_TRUST_PROXY=1` (number of reverse proxies in front). Use secure environment secret injection. Do not expose the local prototype mode or admin interface to the internet. Configure admin access behind a separate authenticated operator boundary. No provider account or deployment target has been selected or verified. Do not use real sensitive messages in this build.
 
 ## Public beta release gates (all required)
 1. Lockfile, dependencies audit, WebSocket negative/reliability tests, Playwright E2E and approved visual baselines green in CI; iOS and Android manual tests.

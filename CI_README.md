@@ -1,4 +1,6 @@
-# Maata CI — v0.2.2
+# Maata CI
+
+> v0.2.4: CI now runs without a lockfile or approved screenshots, with warnings. Download `package-lock` and `baseline-candidates` from the first run, review them, and commit them (`package-lock.json` in the root, screenshots under `tests/visual/baselines/`). From then on installs are locked and screenshots are compared. The text below describes the earlier manual setup.
 
 Local prototype only. No deployment workflow. No production accounts, credentials or messages in CI.
 

@@ -11,7 +11,7 @@ export async function mockSession(page, screen='discover') {
   if (screen==='requests') state.requests=[request(people[1],'pending',people[1].id),request(people[2],'pending')];
   if (screen==='chat') {state.requests=[request(people[0],'accepted')];state.inbox=structuredClone(messages);}
   if (screen==='empty') state.people=[];
-  if (screen==='suspended') {state.me.strikes=3;state.people=[];}
+  if (screen==='suspended') {state.me.strikes=3;state.people=[];state.me.sanction={reason:'Harassment',time:fixedTime};}
   if (screen!=='welcome') await page.addInitScript(({me})=>{localStorage.setItem('maata.session','synthetic-visual-token');localStorage.setItem('maata.profile',JSON.stringify(me));},{me:state.me});
   await page.routeWebSocket('**/realtime',ws=>ws.onMessage(raw=>{const m=JSON.parse(String(raw));if(m.type==='auth')ws.send(JSON.stringify({type:'ready'}));}));
   await page.route('**/api/**',async route=>{
@@ -20,7 +20,7 @@ export async function mockSession(page, screen='discover') {
     if(path==='/api/state'&&method==='GET')return json(state);
     if(path==='/api/ack'&&method==='POST'){const ids=route.request().postDataJSON().ids;state.inbox=state.inbox.filter(m=>!ids.includes(m.id));return json({ok:true});}
     if(path==='/api/request'&&method==='POST'){const p=state.people.find(p=>p.id===route.request().postDataJSON().target);if(!p)return json({error:'Unknown fixture user'},404);state.requests.push(request(p,'pending'));return json({ok:true},201);}
-    if(path==='/api/admin/reports'&&method==='GET')return json({reports:[{id:'R-1001',reporter:'test-a',target:'test-b',reason:'Harassment',status:'pending',time:fixedTime,evidence:[message('report-1','test-b','test-a','Synthetic reported text',fixedTime)]}]});
+    if(path==='/api/admin/reports'&&method==='GET')return json({reports:[{id:'R-1001',reporter:'test-a',target:'test-b',reason:'Harassment',status:'pending',reporterName:'SkyWalker',targetName:'Moonlight',targetStrikes:1,targetPast:[{reason:'Spam or scam',status:'strike',reviewed:fixedTime-86400000}],time:fixedTime,evidence:[message('report-1','test-b','test-a','Synthetic reported text',fixedTime)]}]});
     return json({error:'Unexpected visual fixture API: '+path},400);
   });
   await page.goto(screen==='admin'?'/admin.html':'/');

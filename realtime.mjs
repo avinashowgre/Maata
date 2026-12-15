@@ -1,21 +1,21 @@
 // Local prototype: transport only, not E2EE. Use maintained ws, never custom framing.
 import { WebSocketServer, WebSocket } from 'ws';
-export async function attachRealtime(server,{originFor,auth,active,api,users,sessions,rate,publicUser}){
+export async function attachRealtime(server,{originFor,auth,active,api,users,sessions,rate,clientIp}){
  const wss=new WebSocketServer({noServer:true,maxPayload:16384,perMessageDeflate:false,clientTracking:true});
  const peers=new Map();
  function send(ws,data){if(ws.readyState!==WebSocket.OPEN)return;if(ws.bufferedAmount>65536){ws.close(1013,'Slow connection');return;}ws.send(JSON.stringify(data));}
  function notify(ids){for(const [ws,ctx] of peers){if(!ctx.id)continue;const u=users.get(ctx.id);if(!u||u.deleted||sessions.get(ctx.token)!==ctx.id){ws.close(1008,'Session revoked');continue;}if(!ids||ids.includes(ctx.id))send(ws,{type:'changed'});}}
  server.on('upgrade',(req,socket,head)=>{
-  try{if(req.url!=='/realtime'||req.headers.origin!==originFor(req)||wss.clients.size>=200)throw Error();rate('upgrade:'+req.socket.remoteAddress,60,60000);wss.handleUpgrade(req,socket,head,ws=>wss.emit('connection',ws,req));}catch{socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');}
+  try{if(req.url!=='/realtime'||req.headers.origin!==originFor(req)||wss.clients.size>=200)throw Error();rate('upgrade:'+clientIp(req),60,60000);wss.handleUpgrade(req,socket,head,ws=>wss.emit('connection',ws,req));}catch{socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');}
  });
  wss.on('connection',(ws,req)=>{
-  const ctx={id:null,token:null,alive:true,working:false};peers.set(ws,ctx);
+  const ip=clientIp(req);const ctx={id:null,token:null,alive:true,working:false};peers.set(ws,ctx);
   const deadline=setTimeout(()=>{if(!ctx.id)ws.close(1008,'Authentication required');},5000);deadline.unref();
   ws.on('error',()=>{});ws.on('pong',()=>{ctx.alive=true;});
   ws.on('close',()=>{clearTimeout(deadline);peers.delete(ws);});
   ws.on('message',async(raw,binary)=>{
    if(ctx.working){ws.close(1008,'Concurrent commands');return;}ctx.working=true;
-   try{if(binary)throw Error('Text frames required');const m=JSON.parse(raw.toString());rate('socket:'+req.socket.remoteAddress,240,60000);
+   try{if(binary)throw Error('Text frames required');const m=JSON.parse(raw.toString());rate('socket:'+(ctx.id||ip),240,60000);
     if(!ctx.id){if(m.type!=='auth'||typeof m.token!=='string'||m.token.length!==64)throw Error('Authentication required');const u=auth({headers:{authorization:'Bearer '+m.token}});if([...peers.values()].filter(x=>x.id===u.id).length>=3)throw Error('Connection limit');ctx.id=u.id;ctx.token=m.token;clearTimeout(deadline);send(ws,{type:'ready'});return;}
     const u=auth({headers:{authorization:'Bearer '+ctx.token}});active(u);
     if(m.type!=='send'||typeof m.rid!=='string'||m.rid.length>80||!m.body||typeof m.body!=='object')throw Error('Unknown command');

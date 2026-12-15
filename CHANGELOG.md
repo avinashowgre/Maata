@@ -1,0 +1,26 @@
+# Changelog
+
+## 0.2.4
+
+### Fixed
+- Incoming messages now appear while you are typing. Drafts, focus and scroll position survive updates.
+- Chat is full screen on phones, with the message box always visible.
+- An ended session shows a clear notice and a way to start again, instead of trapping the user.
+- Reports require an explicit evidence choice, confirm when sent, accept up to 100 long messages, and block first, so a failed report can no longer leave someone unblocked.
+- Cancelled, expired and ended requests can be asked again. A decline stays final for the person who was declined; the person who declined can still reach out.
+- Pilot sign-ups no longer stop at 20 per hour: a used invitation does not count towards the limit, only failed attempts do.
+- New messages appear in every open tab of the same account.
+- Writes cost what changed, not the size of the database.
+- A missing static file returns 404 instead of 500.
+
+### Added
+- Unblock (Profile and chat), unread badges, message times, activity and profile buttons, search icon.
+- Restricted users see the reason and end date, and can ask once per decision for a review. Moderators can uphold or lift it at `/admin.html`.
+- Moderators see usernames, strike counts and earlier decisions.
+- `MAATA_TRUST_PROXY`: number of trusted reverse proxies in front of Maata. Set it to `1` behind a single proxy so limits apply per tester. The proxy must append to `X-Forwarded-For`. Leave unset when there is no proxy.
+
+### Storage format
+State is now one encrypted row per record. A v0.2.3 database is upgraded automatically on first start and **cannot be opened by v0.2.3 afterwards**; copy the file first if you may need to go back.
+
+### Still missing before a public launch
+End-to-end encryption, real age assurance, staffed moderation, push notifications, device linking, and testing on real iPhones and Android phones. See BETA_HANDOFF.md.

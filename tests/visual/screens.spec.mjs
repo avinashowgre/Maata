@@ -19,7 +19,7 @@ test('discover and request sent',async({page})=>{
   await expect(page.locator('body')).toBeVisible();await expect(page.locator(':root')).toHaveCSS('background-color','rgb(240, 249, 255)');
   await expect(page.locator('.brand-mark')).toHaveCSS('background-image',/linear-gradient/);
   await expect(card(page,'Moonlight')).toHaveCSS('background-color','rgb(255, 255, 255)');
-  await snap(page,'02-discover');await hello.click();await expect(card(page,'Moonlight').getByText('Already connected or requested')).toBeVisible();await snap(page,'03-request-sent');
+  await snap(page,'02-discover');await hello.click();await expect(card(page,'Moonlight').getByText('Request sent')).toBeVisible();await snap(page,'03-request-sent');
 });
 test('incoming and sent requests',async({page})=>{
   await mockSession(page,'requests');await expect(nav(page,'Requests')).toBeVisible();await nav(page,'Requests').click();await expect(card(page,'OceanSoul').getByRole('button',{name:'Accept'})).toBeVisible();await expect(card(page,'BlueSky').getByRole('button',{name:'Cancel'})).toBeVisible();await snap(page,'04-requests');
