@@ -20,7 +20,16 @@ async function join(browser, baseURL, name, opts = {}) {
   p.uid = await p.evaluate(() => JSON.parse(localStorage.getItem('maata.profile')).id);
   return p;
 }
-const send = (from, to, text) => call(from, 'send', { target: to.uid, text, id: `spec-message-${n++}` });
+// Sends as this device would, through the app's own encryption, without touching its screen.
+const send = (from, to, text) => from.evaluate(async ([target, text, id]) => {
+  const secure = await import('/secure.js');
+  const api = async (path, data) => (await fetch('/api/' + path, { method: data ? 'POST' : 'GET', headers: { Authorization: 'Bearer ' + localStorage.getItem('maata.session'), 'Content-Type': 'application/json' }, ...(data ? { body: JSON.stringify(data) } : {}) })).json();
+  const s = await api('state');
+  const packet = await secure.lock(s.me, s.requests.find(r => r.other.id === target).other, { id, text }, () => api('claim', { target }));
+  const r = await api('send', packet);
+  await secure.discard(id);
+  if (!r.message) throw Error(r.error);
+}, [to.uid, text, `spec-message-${n++}`]);
 async function pair(browser, baseURL, a = {}, b = {}) {
   const pa = await join(browser, baseURL, 'Ann', a), pb = await join(browser, baseURL, 'Ben', b);
   expect(await call(pa, 'request', { target: pb.uid })).toBe(201);
@@ -204,12 +213,12 @@ test('typing shows live to the other person, clears on send, and never crosses a
   await expect(b.locator('#chatStatus')).toHaveText('typing…');
   await expect(b.locator('#typing')).toHaveClass(/on/);
   await box.fill('');
-  await expect(b.locator('#chatStatus')).toContainText('Not end-to-end');
+  await expect(b.locator('#chatStatus')).toHaveText('Encrypted');
   await box.pressSequentially('hello');
   await expect(b.locator('#chatStatus')).toHaveText('typing…');
   await box.press('Enter');
   await expect(bubble(b, 'hello')).toBeVisible();
-  await expect(b.locator('#chatStatus')).toContainText('Not end-to-end');
+  await expect(b.locator('#chatStatus')).toHaveText('Encrypted');
   await nav(b, 'Chats').click();
   await box.pressSequentially('more');
   await expect(b.locator('#content .preview')).toHaveText('typing…');

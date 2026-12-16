@@ -1,3 +1,5 @@
+import * as secure from '/secure.js';
+
 // Maata client. Rendering is split into regions and a region is only rewritten when its
 // markup changes, so updates never steal focus, drop typed text or move the scroll position.
 const root = document.querySelector('#app');
@@ -26,34 +28,18 @@ darkPhone.addEventListener?.('change', applyTheme);
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 /* ---------- Local history (IndexedDB), shared by every tab ---------- */
-const db = await new Promise((resolve, reject) => {
-  const r = indexedDB.open('maata-local', 1);
-  r.onupgradeneeded = () => r.result.createObjectStore('messages', { keyPath: 'id' });
-  r.onsuccess = () => resolve(r.result);
-  r.onerror = () => reject(r.error);
-});
-function tx(mode, fn) {
-  return new Promise((resolve, reject) => {
-    const t = db.transaction('messages', mode), req = fn(t.objectStore('messages'));
-    t.oncomplete = () => resolve(req?.result);
-    t.onerror = () => reject(t.error);
-    t.onabort = () => reject(t.error);
-  });
-}
 const tabs = 'BroadcastChannel' in window ? new BroadcastChannel('maata') : null;
 async function load() {
-  const all = await tx('readonly', s => s.getAll());
+  const all = await secure.allMessages();
   history = all.filter(m => m.from === me?.id || m.to === me?.id);
 }
-async function saveMessages(list) {
-  await tx('readwrite', s => { for (const m of list) s.put(m); });
+async function historyChanged() {
   await load();
   tabs?.postMessage('history');
 }
 async function removeMessages(ids) {
-  await tx('readwrite', s => { for (const id of ids) s.delete(id); });
-  await load();
-  tabs?.postMessage('history');
+  await secure.removeMessages(ids);
+  await historyChanged();
 }
 if (tabs) tabs.onmessage = async e => {
   if (e.data === 'session') location.reload();
@@ -137,7 +123,7 @@ function sendTyping(on) {
   if (target && socketReady && socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: 'typing', target, on }));
 }
 // Retrying over HTTP is safe: the server recognises the message id and will not deliver twice.
-async function deliver(body) {
+async function deliver(body) { // body is always ciphertext from secure.lock()
   if (socketReady && socket?.readyState === WebSocket.OPEN) {
     try { return await socketSend(body); } catch (e) { if (e.status) throw e; }
   }
@@ -145,6 +131,19 @@ async function deliver(body) {
 }
 
 function network(text) { $('#network').textContent = text; $('#network').dataset.state = text.toLowerCase().replace(' ', '-'); }
+// Messages locked just before a crash or lost connection are sent once the app is back.
+let flushed = false;
+async function flush() {
+  for (const packet of await secure.unsent(me.id)) {
+    try { await secure.sent(packet.id, (await deliver(packet)).message.time); await historyChanged(); }
+    catch (e) { if (!e.status) { flushed = false; return; } await secure.discard(packet.id); toast(`A message to ${user(packet.target).name} could not be sent.`, 'error'); }
+  }
+}
+// Per person: whether their keys are still the ones we know, and whether the safety code was compared.
+const trust = new Map();
+async function checkPeople(list) {
+  for (const { other } of list) if (other.keys) trust.set(other.id, { concern: await secure.concern(other), checked: await secure.isChecked(other.id) });
+}
 async function pull() {
   const used = token;
   try {
@@ -156,12 +155,19 @@ async function pull() {
     me = s.me;
     localStorage.setItem('maata.profile', JSON.stringify(me));
     if (!initialized) { await load(); initialized = true; }
+    if (!await secure.hasDevice()) { expired = 'keys'; network('Signed out'); socket?.close(); return render(); }
+    await checkPeople(s.requests);
     if (s.inbox.length) {
       for (const m of s.inbox) { clearTimeout(typing.get(m.from)); typing.delete(m.from); }
-      await saveMessages(s.inbox);
-      await api('ack', { ids: s.inbox.map(m => m.id) });
-      const elsewhere = s.inbox.filter(m => m.from !== peer && m.from !== me.id);
+      const { done, fresh } = await secure.receive(me, new Map(s.requests.map(r => [r.other.id, r.other])), s.inbox);
+      if (fresh.length) await historyChanged();
+      if (done.length) await api('ack', { ids: done });
+      const elsewhere = fresh.filter(m => m.from !== peer);
       if (elsewhere.length && (peer || tab !== 'Chats')) toast(`New message from ${user(elsewhere.at(-1).from).name}`);
+    }
+    if (!restricted()) {
+      if (me.oneTimeLeft < 20) await secure.topUp(oneTime => api('keys', { oneTime }));
+      if (!flushed) { flushed = true; await flush(); }
     }
     if (joined) toast(`${joined.other.name} said yes. You can chat now.`);
     network(socketReady ? 'Online' : 'Connecting');
@@ -186,7 +192,9 @@ function refresh() {
 }
 
 async function forget() {
-  await removeMessages(history.map(m => m.id));
+  await secure.wipe();
+  trust.clear();
+  flushed = false;
   for (const k of ['maata.session', 'maata.profile', 'maata.read']) localStorage.removeItem(k);
   token = '';
   socket?.close();
@@ -293,16 +301,17 @@ function toast(text, kind = 'info') {
   clearTimeout(toastTimer);
   toastTimer = setTimeout(hideToast, kind === 'error' ? 8000 : 4000);
 }
-const friendly = e => e.status ? e.message : 'Could not reach the server. Check your connection and try again.';
+const friendly = e => e.status || e.code ? e.message : 'Could not reach the server. Check your connection and try again.';
 
 function renderJoin() {
+  secure.warm();
   document.body.classList.remove('signed-in', 'in-chat');
   document.title = 'Maata — say hello';
-  patch(root, `<section class="welcome stack"><span class="brand-mark large" aria-hidden="true">${$('.brand-mark').innerHTML}</span><h1>Every connection begins with hello.</h1><p class="lead">No email. No password. Just conversations.</p>${joinError ? `<div class="error" role="alert">${esc(joinError)}</div>` : ''}<form id="join" class="stack card"><label>Username<input name="name" required minlength="2" maxlength="24" autocomplete="off" placeholder="e.g. BlueSky"></label>${config.inviteRequired ? '<label>Invitation code<input name="invite" required autocomplete="off" maxlength="256"></label>' : ''}<label class="check"><input type="checkbox" name="adult" required><span>I confirm I am 18 or older.</span></label><label class="check"><input type="checkbox" name="agree" required><span>I agree to the private test rules: respect others, no harassment, no sharing sensitive information. Messages are not end-to-end encrypted.</span></label><button>Get started</button></form><small>No identity recovery. Private engineering test.</small></section>`);
+  patch(root, `<section class="welcome stack"><span class="brand-mark large" aria-hidden="true">${$('.brand-mark').innerHTML}</span><h1>Every connection begins with hello.</h1><p class="lead">No email. No password. Just conversations.</p>${joinError ? `<div class="error" role="alert">${esc(joinError)}</div>` : ''}<form id="join" class="stack card"><label>Username<input name="name" required minlength="2" maxlength="24" autocomplete="off" placeholder="e.g. BlueSky"></label>${config.inviteRequired ? '<label>Invitation code<input name="invite" required autocomplete="off" maxlength="256"></label>' : ''}<label class="check"><input type="checkbox" name="adult" required><span>I confirm I am 18 or older.</span></label><label class="check"><input type="checkbox" name="agree" required><span>I agree to the private test rules: respect others, no harassment, no sharing sensitive information. Encryption is new and hasn’t been independently reviewed.</span></label><button>Get started</button></form><small>No identity recovery. Private engineering test.</small></section>`);
 }
 
 function bannerHtml() {
-  if (expired) return `<div class="error row spread wrap" role="alert"><span>Your session has ended on the server. You can still read the history saved in this browser.</span>${btn('Start again', 'restart', '', 'danger')}</div>`;
+  if (expired) return `<div class="error row spread wrap" role="alert"><span>${expired === 'keys' ? 'This device no longer has the keys for this account, so it can’t read or send messages.' : 'Your session has ended on the server. You can still read the history saved on this device.'}</span>${btn('Start again', 'restart', '', 'danger')}</div>`;
   if (!restricted()) return '';
   const permanent = me.strikes >= 3;
   const review = { pending: 'Your review request is with a moderator.', upheld: 'A moderator reviewed this decision and kept it.' }[me.appeal?.status];
@@ -329,7 +338,7 @@ function contentHtml(open, counts) {
   if (tab === 'Chats') {
     const chats = requests().filter(r => r.status === 'accepted' || convo(r.other.id).length)
       .map(r => ({ r, last: convo(r.other.id).at(-1) })).sort((a, b) => (b.last?.time || b.r.time) - (a.last?.time || a.r.time));
-    return `<h1>Chats</h1><p>History stays in this browser.</p>${chats.map(({ r, last }) => `<div class="person ${peer === r.other.id ? 'current' : ''}">${avatar(r.other.name)}<div class="grow"><b>${esc(r.other.name)}</b>${badge(counts.get(r.other.id), 'unread')}<p class="preview">${typing.has(r.other.id) ? '<span class="is-typing">typing…</span>' : esc(last ? (last.from === me.id ? 'You: ' : '') + last.text.slice(0, 80) : 'Start a conversation')}</p></div><div class="side">${last ? `<small>${esc(when(last.time))}</small>` : ''}${btn('Open', 'open', r.other.id)}</div></div>`).join('') || '<div class="empty">Accept a request to start chatting.</div>'}`;
+    return `<h1>Chats</h1><p>History stays in this browser.</p>${chats.map(({ r, last }) => `<div class="person ${peer === r.other.id ? 'current' : ''}">${avatar(r.other.name)}<div class="grow"><b>${esc(r.other.name)}</b>${badge(counts.get(r.other.id), 'unread')}<p class="preview">${typing.has(r.other.id) ? '<span class="is-typing">typing…</span>' : esc(last ? (last.from === me.id ? 'You: ' : '') + (last.locked ? 'Message couldn’t be unlocked' : last.text.slice(0, 80)) : 'Start a conversation')}</p></div><div class="side">${last ? `<small>${esc(when(last.time))}</small>` : ''}${btn('Open', 'open', r.other.id)}</div></div>`).join('') || '<div class="empty">Accept a request to start chatting.</div>'}`;
   }
   const choice = (name, value, options, off) => `<div class="segmented" role="radiogroup" aria-label="${name === 'visibility' ? 'Availability' : 'Appearance'}">${options.map(([v, label]) => `<label><input type="radio" name="${name}" value="${v}" ${v === value ? 'checked' : ''} ${off ? 'disabled' : ''}><span>${label}</span></label>`).join('')}</div>`;
   const strikes = me.strikes || 0;
@@ -368,8 +377,8 @@ function renderDetail() {
   }
   const gone = isDeleted(p);
   const isTyping = typing.has(peer) && live && !blocked;
-  patch($('#chatHead'), `<button type="button" class="back icon" data-action="back" data-id="" aria-label="Back to chats">${icons.back}</button>${avatar(p.name)}<div class="grow"><b>${esc(p.name)}</b><p class="muted" id="chatStatus"></p></div><button type="button" class="icon" data-action="menu" data-id="" aria-label="Chat options" aria-haspopup="true">${icons.more}</button><div id="chatMenu" class="menu" popover>${live ? btn('End chat', 'end', peer, 'item') : ''}${btn('Clear my copy', 'clear-peer', peer, 'item')}${btn('Report', 'report', peer, 'item')}${gone ? '' : blocked ? btn('Unblock', 'unblock', peer, 'item') : btn('Block', 'block', peer, 'item warn')}</div>`);
-  patch($('#chatStatus'), isTyping ? '<span class="is-typing">typing…</span>' : blocked ? 'Blocked' : live ? 'Not end-to-end encrypted' : 'Chat ended');
+  patch($('#chatHead'), `<button type="button" class="back icon" data-action="back" data-id="" aria-label="Back to chats">${icons.back}</button>${avatar(p.name)}<div class="grow"><b>${esc(p.name)}</b><p class="muted" id="chatStatus"></p></div><button type="button" class="icon" data-action="menu" data-id="" aria-label="Chat options" aria-haspopup="true">${icons.more}</button><div id="chatMenu" class="menu" popover>${live ? btn('Safety code', 'safety', peer, 'item') : ''}${live ? btn('End chat', 'end', peer, 'item') : ''}${btn('Clear my copy', 'clear-peer', peer, 'item')}${btn('Report', 'report', peer, 'item')}${gone ? '' : blocked ? btn('Unblock', 'unblock', peer, 'item') : btn('Block', 'block', peer, 'item warn')}</div>`);
+  patch($('#chatStatus'), isTyping ? '<span class="is-typing">typing…</span>' : blocked ? 'Blocked' : !live ? 'Chat ended' : trust.get(peer)?.concern ? 'Security warning' : trust.get(peer)?.checked ? 'Encrypted, safety code checked' : 'Encrypted');
 
   const thread = $('#thread'), top = thread.scrollTop, atEnd = fresh || thread.scrollHeight - top - thread.clientHeight < 60;
   const last = messages.at(-1), isNew = last && last.id !== detail._last;
@@ -378,7 +387,7 @@ function renderDetail() {
   const stamp = t => when(t) === clock(t) ? clock(t) : `${when(t)}, ${clock(t)}`;
   patchList(thread, messages.map((m, i) => {
     const ends = !near(m, messages[i + 1]), on = picked === m.id;
-    return { key: m.id, html: `<div class="bubble ${m.from === me.id ? 'mine' : ''} ${near(messages[i - 1], m) ? '' : 'starts'} ${ends ? 'ends' : ''} ${on ? 'picked' : ''}" tabindex="0" data-action="pick" data-id="${esc(m.id)}"><span class="text">${esc(m.text)}</span>${ends || on ? `<small><span>${esc(stamp(m.time))}</span>${on ? `<button type="button" class="link" data-action="delete-msg" data-id="${esc(m.id)}">Delete for me</button>` : ''}</small>` : ''}</div>` };
+    return { key: m.id, html: `<div class="bubble ${m.from === me.id ? 'mine' : ''} ${near(messages[i - 1], m) ? '' : 'starts'} ${ends ? 'ends' : ''} ${on ? 'picked' : ''}" tabindex="0" data-action="pick" data-id="${esc(m.id)}"><span class="text${m.locked ? ' locked' : ''}">${m.locked ? 'This message couldn’t be unlocked on this device.' : esc(m.text)}</span>${ends || on ? `<small><span>${esc(stamp(m.time))}</span>${on ? `<button type="button" class="link" data-action="delete-msg" data-id="${esc(m.id)}">Delete for me</button>` : ''}</small>` : ''}</div>` };
   }), live ? `<div class="joined"><div class="pair">${avatar(me.name)}${avatar(p.name)}</div><b>You both said yes</b><p>Say something kind to ${esc(p.name)}.</p></div>` : '<div class="empty">No messages here.</div>');
   $('#typing').classList.toggle('on', isTyping);
   if (atEnd || (isNew && last.from === me.id)) { thread.scrollTop = thread.scrollHeight; $('#jump').hidden = true; }
@@ -386,9 +395,10 @@ function renderDetail() {
   detail._last = last?.id;
   if (!document.hidden) markRead(peer);
 
-  const usable = live && !blocked && !restricted() && !expired;
+  const concern = live && trust.get(peer)?.concern;
+  const usable = live && !blocked && !restricted() && !expired && !concern;
   const again = !live && !blocked && !restricted() && !expired && !gone && canAsk(peer) && state?.people.some(x => x.id === peer);
-  if (patch($('#compose'), usable ? `<form id="send" class="composer"><input name="message" aria-label="Message" placeholder="Write a message…" maxlength="4000" autocomplete="off" enterkeyhint="send" required><button aria-label="Send">${icons.send}</button></form>` : `<div class="row spread wrap"><p>${blocked ? 'You blocked this person.' : requestWith(peer)?.status === 'pending' ? 'Waiting for a reply to the request.' : 'Messaging unavailable.'}</p>${again ? btn('Say hello again', 'request', peer) : ''}</div>`) && usable)
+  if (patch($('#compose'), usable ? `<form id="send" class="composer"><input name="message" aria-label="Message" placeholder="Write a message…" maxlength="4000" autocomplete="off" enterkeyhint="send" required><button aria-label="Send">${icons.send}</button></form>` : concern ? `<div class="error" role="alert">${esc(concern)}</div>` : `<div class="row spread wrap"><p>${blocked ? 'You blocked this person.' : requestWith(peer)?.status === 'pending' ? 'Waiting for a reply to the request.' : 'Messaging unavailable.'}</p>${again ? btn('Say hello again', 'request', peer) : ''}</div>`) && usable)
     $('#send').elements.message.value = drafts.get(peer)?.text || '';
   composerState();
 }
@@ -470,21 +480,30 @@ function ask(title, text, yes, danger = true) {
 }
 const reasons = ['Harassment', 'Unwanted sexual messages', 'Spam or scam', 'Threats', 'Suspected underage user', 'Other'];
 function reportDialog(id) {
-  const name = user(id).name, all = convo(id), already = isBlocked(id) || isDeleted(user(id));
+  const name = user(id).name, all = convo(id).filter(m => m.signature), already = isBlocked(id) || isDeleted(user(id));
   let blockedNow = false;
-  const d = dialog(`<form id="reportForm" class="stack"><h2>Report ${esc(name)}</h2><p>Moderators will read only the messages you choose to share. They need at least one message sent by ${esc(name)} to issue a strike.</p><label>Reason<select name="reason">${reasons.map(x => `<option>${x}</option>`).join('')}</select></label><label>Evidence<select name="mode">${all.length ? '<option value="selected">Selected messages</option><option value="all">Entire conversation (up to 100)</option>' : ''}<option value="none">No messages</option></select></label><fieldset class="evidence-list stack" ${all.length ? '' : 'hidden'}><legend>Tick the messages to share</legend>${all.slice(-100).map(m => `<label class="evidence check"><input type="checkbox" name="evidence" value="${esc(m.id)}"><span><b>${m.from === me.id ? 'You' : esc(name)}:</b> ${esc(m.text)}</span></label>`).join('')}</fieldset>${already ? '' : '<label class="check"><input type="checkbox" name="block" checked><span>Block user immediately</span></label>'}<p class="form-error" role="alert"></p><div class="actions"><button>Submit report</button><button type="button" class="secondary" data-close>Cancel</button></div></form>`, async (f, fail, d) => {
+  const d = dialog(`<form id="reportForm" class="stack"><h2>Report ${esc(name)}</h2><p>Moderators will read only the messages you choose to share. The signature on each message proves who wrote it. They need at least one message from ${esc(name)} to issue a strike.</p><label>Reason<select name="reason">${reasons.map(x => `<option>${x}</option>`).join('')}</select></label><label>Evidence<select name="mode">${all.length ? '<option value="selected">Selected messages</option><option value="all">Entire conversation (up to 100)</option>' : ''}<option value="none">No messages</option></select></label><fieldset class="evidence-list stack" ${all.length ? '' : 'hidden'}><legend>Tick the messages to share</legend>${all.slice(-100).map(m => `<label class="evidence check"><input type="checkbox" name="evidence" value="${esc(m.id)}"><span><b>${m.from === me.id ? 'You' : esc(name)}:</b> ${esc(m.text)}</span></label>`).join('')}</fieldset>${already ? '' : '<label class="check"><input type="checkbox" name="block" checked><span>Block user immediately</span></label>'}<p class="form-error" role="alert"></p><div class="actions"><button>Submit report</button><button type="button" class="secondary" data-close>Cancel</button></div></form>`, async (f, fail, d) => {
     const mode = f.get('mode');
     const evidence = mode === 'none' ? [] : mode === 'all' ? all.slice(-100) : all.filter(m => f.getAll('evidence').includes(m.id));
     if (mode === 'selected' && !evidence.length) return fail('Tick at least one message, or choose “No messages”.');
     // Blocking comes first and on its own, so a problem with the report can never leave someone unblocked.
     if (f.has('block') && !blockedNow) { await api('block', { target: id }); blockedNow = true; }
-    try { await api('report', { target: id, reason: f.get('reason'), evidence, block: false }); }
+    try { await api('report', { target: id, reason: f.get('reason'), evidence: evidence.map(m => ({ id: m.ref, from: m.from, to: m.to, text: m.text, at: m.at, signature: m.signature })), block: false }); }
     catch (e) { refresh(); return fail(`${blockedNow ? `${name} is blocked, but the report wasn’t sent. ` : ''}${friendly(e)}`); }
     d.close();
     toast(blockedNow ? `Report sent and ${name} blocked. A moderator will review it.` : 'Report sent. A moderator will review it.');
     await refresh();
   });
   d.querySelector('[name=mode]').onchange = e => { d.querySelector('.evidence-list').hidden = e.target.value !== 'selected'; };
+}
+async function safetyDialog(id) {
+  const name = user(id).name, { groups, checked } = await secure.safetyCode(me, requestWith(id).other);
+  dialog(`<form class="stack"><h2>Safety code</h2><p>Compare this with ${esc(name)} in person or on a call, not in this chat. If both phones show the same numbers, nobody is in between.</p><div class="code" aria-label="${groups.join(' ')}">${groups.map(g => `<span>${g}</span>`).join('')}</div><p class="form-error" role="alert"></p><div class="actions"><button>${checked ? 'Remove check' : 'The codes match'}</button><button type="button" class="secondary" data-close>Close</button></div></form>`, async (f, fail, d) => {
+    await secure.markChecked(id, !checked);
+    trust.set(id, { ...trust.get(id), checked: !checked });
+    d.close();
+    render();
+  });
 }
 function appealDialog() {
   dialog('<form class="stack"><h2>Ask for a review</h2><p>Tell the moderator why this decision should change. You can ask once per decision.</p><label>Your message<textarea name="text" rows="5" minlength="10" maxlength="1000" required></textarea></label><p class="form-error" role="alert"></p><div class="actions"><button>Send</button><button type="button" class="secondary" data-close>Cancel</button></div></form>', async (f, fail, d) => {
@@ -511,6 +530,7 @@ const actions = {
   },
   report: reportDialog,
   appeal: appealDialog,
+  safety: safetyDialog,
   async request(id) { await api('request', { target: id }); toast(`Request sent to ${user(id).name}.`); await refresh(); },
   async accept(id) { await api('decision', { target: id, action: 'accept' }); peer = id; tab = 'Chats'; await refresh(); },
   async decline(id) { await api('decision', { target: id, action: 'decline' }); await refresh(); },
@@ -524,7 +544,7 @@ const actions = {
   async 'clear-peer'(id) { if (await ask('Clear your copy?', `This removes the messages from this device. ${user(id).name} keeps their copy.`, 'Clear my copy')) { await removeMessages(convo(id).map(m => m.id)); render(); } },
   async clear() { if (await ask('Clear all chat history?', 'This removes every message from this device. Other people keep their copies.', 'Clear history')) { await removeMessages(history.map(m => m.id)); render(); } },
   async persist() { toast(await navigator.storage?.persist?.() ? 'Done. Your browser will try to keep your chats.' : 'Your browser didn’t allow it. It may clear chats if space runs low.'); },
-  async restart() { if (await ask('Start again?', 'You’ll choose a new username. Chat history saved on this device is deleted.', 'Delete history and start')) { await forget(); joinError = ''; render(); } },
+  async restart() { if (await ask('Start again?', 'You’ll choose a new username. Chat history saved on this device is deleted.', 'Delete history and start')) { if (expired === 'keys') await api('delete', {}).catch(() => {}); await forget(); joinError = ''; render(); } },
   async delete() {
     if (expired) return actions.restart();
     if (!await ask('Delete your account?', 'This can’t be undone. Your username, requests and history on this device are removed.', 'Delete account')) return;
@@ -551,7 +571,7 @@ root.addEventListener('submit', async e => {
     const submit = e.target.querySelector('button');
     submit.disabled = true;
     try {
-      const r = await api('register', { name: f.get('name'), adult: f.has('adult'), agree: f.has('agree'), invite: f.get('invite') });
+      const r = await secure.createDevice(device => api('register', { name: f.get('name'), adult: f.has('adult'), agree: f.has('agree'), invite: f.get('invite'), ...device }));
       token = r.token; me = r.user; initialized = false; expired = false; joinError = '';
       localStorage.setItem('maata.session', token);
       tabs?.postMessage('session');
@@ -573,12 +593,14 @@ root.addEventListener('submit', async e => {
     typingSent = { to: null, at: 0 }; // the message itself ends the typing state for the other person
     composerState();
     try {
-      const r = await deliver({ target, text, id: draft.id });
+      const packet = await secure.lock(me, requestWith(target).other, draft, () => api('claim', { target }));
+      const r = await deliver(packet);
       drafts.delete(target);
       if (peer === target && $('#send')) $('#send').elements.message.value = '';
-      await saveMessages([r.message]);
+      await secure.sent(draft.id, r.message.time);
+      await historyChanged();
     } catch (x) {
-      toast(x.status ? x.message : 'Not sent. Your message is still in the box; press Send to try again.', 'error');
+      toast(x.status || x.code ? x.message : 'Not sent. Your message is still in the box; press Send to try again.', 'error');
       if (x.status) refresh();
     } finally { sending = false; composerState(); }
     render();
@@ -594,6 +616,7 @@ root.addEventListener('change', async e => {
 root.addEventListener('input', e => {
   if (e.target.name === 'message' && peer) {
     const text = e.target.value;
+    if (drafts.has(peer) && drafts.get(peer).text !== text) secure.discard(drafts.get(peer).id);
     if (drafts.get(peer)?.text !== text) drafts.set(peer, { text, id: crypto.randomUUID() });
     composerState();
     sendTyping(Boolean(text.trim()));

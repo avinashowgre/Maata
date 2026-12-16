@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.5.0
+
+### Added
+- End-to-end encryption of messages (Olm, through vodozemac 0.11.2). Keys are created on each device; the server relays ciphertext and refuses readable messages. There is no fallback.
+- Safety code in the chat menu, to compare with the other person.
+- A chat stops with a warning if the server presents different keys for someone.
+- Messages interrupted by a crash or lost connection are sent once, when the app returns.
+
+### Changed
+- Reports carry the sender's signature on each message, and the server verifies it. Altered, forged or redirected messages are rejected.
+- Accounts are tied to one device's keys. Accounts created before 0.5.0 must start again.
+
+**Not independently reviewed. Do not advertise Maata as end-to-end encrypted yet.** See docs/E2EE-DESIGN.md.
+
 ## 0.4.0
 
 ### Added

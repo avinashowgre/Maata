@@ -17,9 +17,9 @@ const {tmpdir} = await import('node:os');
 const path = await import('node:path');
 const www = await mkdtemp(path.join(tmpdir(), 'maata-www-'));
 await build('http://127.0.0.1:4183', www);
-const types = {'.html':'text/html','.js':'text/javascript','.css':'text/css','.png':'image/png'};
+const types = {'.html':'text/html','.js':'text/javascript','.css':'text/css','.png':'image/png','.wasm':'application/wasm'};
 createServer(async (q, r) => {
-  const name = q.url === '/' ? 'index.html' : path.basename(q.url);
+  const name = q.url === '/' ? 'index.html' : path.normalize(q.url).replace(/^[/.]+/, '');
   try { const d = await readFile(path.join(www, name)); r.writeHead(200, {'Content-Type': types[path.extname(name)] || 'application/octet-stream'}); r.end(d); }
   catch { r.writeHead(404); r.end(); }
 }).listen(4184, '127.0.0.1');

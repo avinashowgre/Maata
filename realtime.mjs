@@ -1,7 +1,7 @@
-// Local prototype: transport only, not E2EE. Use maintained ws, never custom framing.
+// Transport only: relays ciphertext and typing signals. Use maintained ws, never custom framing.
 import { WebSocketServer, WebSocket } from 'ws';
 export async function attachRealtime(server,{originOk,auth,active,api,users,sessions,rate,clientIp,connected}){
- const wss=new WebSocketServer({noServer:true,maxPayload:16384,perMessageDeflate:false,clientTracking:true});
+ const wss=new WebSocketServer({noServer:true,maxPayload:34000,perMessageDeflate:false,clientTracking:true});
  const peers=new Map();
  function send(ws,data){if(ws.readyState!==WebSocket.OPEN)return;if(ws.bufferedAmount>65536){ws.close(1013,'Slow connection');return;}ws.send(JSON.stringify(data));}
  function notify(ids){for(const [ws,ctx] of peers){if(!ctx.id)continue;const u=users.get(ctx.id);if(!u||u.deleted||sessions.get(ctx.token)!==ctx.id){ws.close(1008,'Session revoked');continue;}if(!ids||ids.includes(ctx.id))send(ws,{type:'changed'});}}

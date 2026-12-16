@@ -9,6 +9,7 @@ import path from 'node:path';
 import { createCipheriv, randomBytes } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { openStorage } from '../storage.mjs';
+import { device } from './device.mjs';
 
 let haveWs = true; try { await import('ws'); } catch (e) { if (process.env.MAATA_REQUIRE_WS === '1') throw e; haveWs = false; }
 const ADMIN = 'regression-admin-token-of-enough-length';
@@ -25,10 +26,10 @@ async function withServer(env, fn) {
       const r = await fetch(`${base}/api/${p}`, { method: body === undefined ? 'GET' : 'POST', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json', ...headers }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
       return [r.status, await r.json()];
     };
-    const join = async name => { const [s, b] = await call('register', { name, adult: true, agree: true }); assert.equal(s, 201); return { id: b.user.id, token: b.token }; };
+    const join = async name => { const d = device(), [s, b] = await call('register', { name, adult: true, agree: true, ...d.public() }); assert.equal(s, 201); return { id: b.user.id, token: b.token, d }; };
     const ask = (a, b) => call('request', { target: b.id }, a.token).then(r => r[0]);
     const decide = (a, b, action) => call('decision', { target: b.id, action }, a.token).then(r => r[0]);
-    const send = (a, b, text, id = randomBytes(8).toString('hex')) => call('send', { target: b.id, text, id }, a.token);
+    const send = async (a, b, text, id = randomBytes(8).toString('hex')) => { const [s] = await call('send', { target: b.id, id, kind: 1, body: Buffer.from(text.padEnd(60)).toString('base64') }, a.token); return [s, { message: a.d.sign(a.id, b.id, text, id) }]; };
     return await fn({ base, call, join, ask, decide, send });
   } finally {
     if (child.exitCode === null) { const done = once(child, 'exit'); child.kill(); await done; }
@@ -100,7 +101,8 @@ test('pilot: more than 20 testers can join through one proxy; failed attempts st
   const origin = 'https://maata.example';
   try {
     await withServer({ MAATA_MODE: 'pilot', MAATA_ORIGIN: origin, MAATA_REQUIRE_WS: '1', MAATA_DB: path.join(dir, 's.db'), MAATA_STORAGE_KEY: 'ab'.repeat(32), MAATA_INVITES: invites.join(','), MAATA_TRUST_PROXY: '1' }, async ({ call }) => {
-      const reg = (i, invite, ip) => call('register', { name: 'Tester' + i, adult: true, agree: true, invite }, '', { Origin: origin, 'X-Forwarded-For': ip }).then(r => r[0]);
+      const one = device().public();
+      const reg = (i, invite, ip) => call('register', { name: 'Tester' + i, adult: true, agree: true, invite, ...one }, '', { Origin: origin, 'X-Forwarded-For': ip }).then(r => r[0]);
       for (let i = 0; i < 28; i++) assert.equal(await reg(i, invites[i], '9.9.9.9'), 201);
       for (let i = 0; i < 20; i++) assert.equal(await reg('x' + i, 'wrong', `1.2.3.${i}, 8.8.8.8`), 403);
       assert.equal(await reg('y', 'wrong', '5.5.5.5, 8.8.8.8'), 429);
@@ -178,7 +180,7 @@ test('installed app origins: allowed for chat, never for moderation, and others 
   const bad = { Origin: 'https://evil.example' };
   const pre = await fetch(base + '/api/register', { method: 'OPTIONS', headers: bad });
   assert.equal(pre.headers.get('access-control-allow-origin'), null);
-  assert.equal((await call('register', { name: 'Mallory', adult: true, agree: true }, '', bad))[0], 403);
+  assert.equal((await call('register', { name: 'Mallory', adult: true, agree: true, ...device().public() }, '', bad))[0], 403);
 }));
 
 test('app bundle: https only, no moderation page, Android backup disabled', async () => {
@@ -190,7 +192,7 @@ test('app bundle: https only, no moderation page, Android backup disabled', asyn
     await assert.rejects(build('http://chat.example.com', www));
     await assert.rejects(build('', www));
     await build('https://chat.example.com', www);
-    assert.deepEqual((await readdir(www)).sort(), ['app.js', 'icon-192.png', 'icon-512.png', 'index.html', 'style.css']);
+    assert.deepEqual((await readdir(www)).sort(), ['app.js', 'crypto', 'icon-192.png', 'icon-512.png', 'index.html', 'secure.js', 'style.css']);
     assert.match(await readFile(path.join(www, 'index.html'), 'utf8'), /connect-src 'self' https:\/\/chat\.example\.com wss:\/\/chat\.example\.com/);
     const main = path.join(dir, 'main');
     await mkdir(main);
