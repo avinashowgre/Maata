@@ -27,7 +27,7 @@ test('incoming and sent requests',async({page})=>{
 test('chat list, conversation and report dialog',async({page})=>{
   await mockSession(page,'chat');await expect(nav(page,'Chats')).toBeVisible();await nav(page,'Chats').click();await expect(card(page,'Moonlight').getByText('Pretty good! Just relaxing.')).toBeVisible();await snap(page,'05-chat-list');
   await card(page,'Moonlight').getByRole('button',{name:'Open'}).click();await expect(page.locator('.bubble.mine')).toContainText('Pretty good!');await snap(page,'06-conversation');
-  await page.getByRole('button',{name:'Report',exact:true}).click();await expect(page.getByRole('dialog')).toBeVisible();await page.getByRole('checkbox',{name:'Hey! How is your day going? 😊'}).check();await snap(page,'07-report');
+  await page.getByRole('button',{name:'Chat options'}).click();await page.getByRole('button',{name:'Report',exact:true}).click();await expect(page.getByRole('dialog')).toBeVisible();await page.getByRole('checkbox',{name:'Hey! How is your day going? 😊'}).check();await snap(page,'07-report');
 });
 test('profile and storage',async({page})=>{
   await mockSession(page);await expect(nav(page,'Profile')).toBeVisible();await nav(page,'Profile').click();await expect(page.getByRole('heading',{name:'Your profile'})).toBeVisible();await snap(page,'08-profile');

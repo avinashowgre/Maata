@@ -102,7 +102,7 @@ test('report needs a choice of evidence, confirms, and always blocks', async ({ 
   await open(a, b);
   await send(b, a, 'reportable');
   await expect(bubble(a, 'reportable')).toBeVisible();
-  const report = async () => { await a.getByRole('button', { name: 'Report', exact: true }).click(); };
+  const report = async () => { await a.getByRole('button', { name: 'Chat options' }).click(); await a.getByRole('button', { name: 'Report', exact: true }).click(); };
   await report();
   await a.getByRole('button', { name: 'Submit report' }).click();
   await expect(a.locator('dialog .form-error')).toContainText('Tick at least one message');
@@ -132,6 +132,7 @@ test('an ended session can be read and then restarted', async ({ browser, baseUR
   await a.reload();
   await expect(a.getByText('Your session has ended')).toBeVisible();
   await a.getByRole('button', { name: 'Start again' }).click();
+  await a.getByRole('button', { name: 'Delete history and start' }).click();
   await expect(a.getByRole('button', { name: 'Get started' })).toBeVisible();
   expect(await a.evaluate(() => localStorage.getItem('maata.session'))).toBe(null);
 });
@@ -161,9 +162,11 @@ test('iPhone keyboard: header, messages and message box all stay in the visible 
     visualViewport.dispatchEvent(new Event('scroll'));
   }, [height, offsetTop]);
   const inside = async (selector, top, bottom) => {
-    const box = await b.locator(selector).boundingBox();
-    expect(box.y).toBeGreaterThanOrEqual(top);
-    expect(box.y + box.height).toBeLessThanOrEqual(bottom);
+    await expect(async () => {
+      const box = await b.locator(selector).boundingBox();
+      expect(box.y).toBeGreaterThanOrEqual(top);
+      expect(box.y + box.height).toBeLessThanOrEqual(bottom);
+    }).toPass({ timeout: 3000 });
   };
   await keyboard(437, 330);
   await inside('#chatHead', 330, 767);
@@ -189,4 +192,35 @@ test('delete shows only on the tapped message', async ({ browser, baseURL }) => 
   await del.tap();
   await expect(bubble(b, 'second')).toHaveCount(0);
   await expect(bubble(b, 'first')).toBeVisible();
+});
+
+test('typing shows live to the other person, clears on send, and never crosses a block', async ({ browser, baseURL }) => {
+  const [a, b] = await pair(browser, baseURL);
+  await open(a, b); await open(b, a);
+  await expect(a.locator('#network')).toHaveText('Online');
+  await expect(b.locator('#network')).toHaveText('Online');
+  const box = a.getByRole('textbox', { name: 'Message' });
+  await box.pressSequentially('hel');
+  await expect(b.locator('#chatStatus')).toHaveText('typing…');
+  await expect(b.locator('#typing')).toHaveClass(/on/);
+  await box.fill('');
+  await expect(b.locator('#chatStatus')).toContainText('Not end-to-end');
+  await box.pressSequentially('hello');
+  await expect(b.locator('#chatStatus')).toHaveText('typing…');
+  await box.press('Enter');
+  await expect(bubble(b, 'hello')).toBeVisible();
+  await expect(b.locator('#chatStatus')).toContainText('Not end-to-end');
+  await nav(b, 'Chats').click();
+  await box.pressSequentially('more');
+  await expect(b.locator('#content .preview')).toHaveText('typing…');
+});
+
+test('appearance choice is remembered', async ({ browser, baseURL }) => {
+  const a = await join(browser, baseURL, 'Night');
+  await expect(a.locator('html')).toHaveAttribute('data-theme', 'light');
+  await nav(a, 'Profile').click();
+  await a.getByRole('radio', { name: 'Dark' }).check();
+  await expect(a.locator('html')).toHaveAttribute('data-theme', 'dark');
+  await a.reload();
+  await expect(a.locator('html')).toHaveAttribute('data-theme', 'dark');
 });

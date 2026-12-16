@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.4.0
+
+### Added
+- Live typing indicator, in the chat and the chat list. Relayed only inside an accepted, unblocked conversation, never stored, and forgotten after 5 seconds.
+- Motion throughout: messages arrive from the sender's side, tabs slide the way you moved, the tab highlight glides, and two avatars meet when both people accept. All of it respects the phone's Reduce Motion setting.
+- Dark mode in Profile > Appearance: Light (default), Dark or Match phone.
+- The person who sent a request is told when it's accepted.
+
+### Changed
+- New visual system: floating glass tab bar with icons, grouped message bubbles, larger headings, bottom sheets instead of browser pop-ups, and a tidier Profile.
+- End chat, Clear my copy, Report and Block moved into the chat's options menu.
+- Home screen icon now matches the Maata logo.
+
 ## 0.3.1
 
 ### Fixed

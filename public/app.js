@@ -12,6 +12,17 @@ let tab = 'Discover', peer = null, search = '', joinError = '', sending = false;
 let picked = null; // the one message whose delete option is showing
 const drafts = new Map();
 
+/* ---------- Appearance ---------- */
+const darkPhone = matchMedia('(prefers-color-scheme: dark)');
+const theme = () => localStorage.getItem('maata.theme') || 'light';
+function applyTheme() {
+  const dark = theme() === 'dark' || (theme() === 'system' && darkPhone.matches);
+  document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+  $('meta[name=theme-color]').content = dark ? '#081722' : '#f0f9ff';
+}
+applyTheme();
+darkPhone.addEventListener?.('change', applyTheme);
+
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 /* ---------- Local history (IndexedDB), shared by every tab ---------- */
@@ -78,6 +89,7 @@ function connectSocket() {
     try { m = JSON.parse(e.data); } catch { return; }
     if (m.type === 'ready') { socketReady = true; reconnectDelay = 1000; scheduleRefresh(); }
     if (m.type === 'changed') scheduleRefresh();
+    if (m.type === 'typing') setTyping(m.from, m.on);
     if (m.type === 'result') {
       const x = pending.get(m.rid);
       if (!x) return;
@@ -108,6 +120,22 @@ function socketSend(body) {
     catch (e) { clearTimeout(timer); pending.delete(rid); reject(e); }
   });
 }
+
+/* Typing: sent at most every 2.5 seconds, only inside an open accepted chat, and forgotten after 5. */
+const typing = new Map();
+function setTyping(from, on) {
+  clearTimeout(typing.get(from));
+  if (on) typing.set(from, setTimeout(() => { typing.delete(from); render(); }, 5000));
+  else typing.delete(from);
+  if (me) render();
+}
+let typingSent = { to: null, at: 0 };
+function sendTyping(on) {
+  if (on ? typingSent.to === peer && Date.now() - typingSent.at < 2500 : !typingSent.to) return;
+  const target = on ? peer : typingSent.to;
+  typingSent = on ? { to: peer, at: Date.now() } : { to: null, at: 0 };
+  if (target && socketReady && socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: 'typing', target, on }));
+}
 // Retrying over HTTP is safe: the server recognises the message id and will not deliver twice.
 async function deliver(body) {
   if (socketReady && socket?.readyState === WebSocket.OPEN) {
@@ -116,24 +144,27 @@ async function deliver(body) {
   return api('send', body);
 }
 
-function network(text) { $('#network').textContent = text; }
+function network(text) { $('#network').textContent = text; $('#network').dataset.state = text.toLowerCase().replace(' ', '-'); }
 async function pull() {
   const used = token;
   try {
     const s = await api('state');
     if (token !== used) return;
+    const joined = s.requests.find(r => r.status === 'accepted' && r.from === s.me.id && state?.requests.some(o => o.other.id === r.other.id && o.status === 'pending'));
     state = s;
     offline = false;
     me = s.me;
     localStorage.setItem('maata.profile', JSON.stringify(me));
     if (!initialized) { await load(); initialized = true; }
     if (s.inbox.length) {
+      for (const m of s.inbox) { clearTimeout(typing.get(m.from)); typing.delete(m.from); }
       await saveMessages(s.inbox);
       await api('ack', { ids: s.inbox.map(m => m.id) });
       const elsewhere = s.inbox.filter(m => m.from !== peer && m.from !== me.id);
       if (elsewhere.length && (peer || tab !== 'Chats')) toast(`New message from ${user(elsewhere.at(-1).from).name}`);
     }
-    network(socketReady ? 'Realtime' : 'Polling');
+    if (joined) toast(`${joined.other.name} said yes. You can chat now.`);
+    network(socketReady ? 'Online' : 'Connecting');
   } catch (e) {
     if (token !== used) return;
     if (e.status === 401) {
@@ -194,7 +225,19 @@ const clock = t => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute:
 const when = t => new Date(t).toDateString() === new Date().toDateString() ? clock(t) : new Date(t).toLocaleDateString([], { month: 'short', day: 'numeric' });
 
 /* ---------- Rendering ---------- */
-const avatar = n => `<span class="avatar" aria-hidden="true">${esc([...(n || '?')][0].toUpperCase())}</span>`;
+// One colour per name, so a person looks the same everywhere.
+const tint = n => [...(n || '?')].reduce((h, c) => (h * 31 + c.codePointAt(0)) >>> 0, 7) % 4;
+const avatar = n => `<span class="avatar" data-tint="${tint(n)}" aria-hidden="true">${esc([...(n || '?')][0].toUpperCase())}</span>`;
+const icon = d => `<svg viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
+const icons = {
+  Discover: icon('<circle cx="12" cy="12" r="9"/><path d="m15.5 8.5-2 5-5 2 2-5z"/>'),
+  Requests: icon('<path d="M9 11.5V5.8a1.6 1.6 0 0 1 3.2 0V11m0-1.5V4.6a1.6 1.6 0 0 1 3.2 0V11m0-3.5a1.6 1.6 0 0 1 3.2 0V14a7 7 0 0 1-7 7c-3 0-4.7-1.5-6.1-3.9L3.6 13.8a1.6 1.6 0 0 1 2.7-1.7L9 15V9"/>'),
+  Chats: icon('<path d="M3.5 5h12v9H8l-4.5 3.5z"/><path d="M18.5 9h2v11l-3.5-3h-6.5v-.5"/>'),
+  Profile: icon('<circle cx="12" cy="8" r="3.6"/><path d="M5.5 20a6.5 6.5 0 0 1 13 0"/>'),
+  send: icon('<path d="M12 19V5M6 11l6-6 6 6"/>'),
+  more: icon('<circle cx="5.5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="18.5" cy="12" r="1"/>'),
+  back: icon('<path d="m14.5 5-7 7 7 7"/>'),
+};
 const btn = (label, action, id = '', cls = 'secondary') => `<button type="button" class="${cls}" data-action="${action}" data-id="${esc(id)}">${esc(label)}</button>`;
 const badge = (n, what) => n ? ` <span class="badge" aria-label="${n} ${what}">${n}</span>` : '';
 
@@ -208,12 +251,45 @@ function patch(el, html) {
   return true;
 }
 
+// Rewrites only the rows that changed. Rows that are new since the last update get `enter`, which animates them in.
+function patchList(el, rows, empty) {
+  if (!rows.length) { patch(el, empty); el._rows = null; return; }
+  const first = !el._rows, old = el._rows || new Map(), next = new Map();
+  if (first) { el.textContent = ''; el._html = null; }
+  let at = el.firstElementChild;
+  for (const { key, html } of rows) {
+    const was = old.get(key);
+    let node = was?.node;
+    if (!was || was.html !== html) {
+      const t = document.createElement('template');
+      t.innerHTML = html;
+      node = t.content.firstElementChild;
+      if (was) {
+        const a = was.node.contains(document.activeElement) ? document.activeElement : null;
+        if (at === was.node) at = node;
+        was.node.replaceWith(node);
+        if (a) (a.dataset.action ? [node, ...node.querySelectorAll('[data-action]')].find(x => x.dataset.action === a.dataset.action) : node)?.focus({ preventScroll: true });
+      } else if (!first) node.classList.add('enter');
+    }
+    if (node === at) at = at.nextElementSibling;
+    else el.insertBefore(node, at);
+    next.set(key, { html, node });
+  }
+  for (const [key, { node }] of old) if (!next.has(key)) node.remove();
+  el._rows = next;
+}
+function play(el, name) {
+  el.classList.remove('from-left', 'from-right', 'push-in', 'ring', 'wave');
+  void el.offsetWidth;
+  el.classList.add(name);
+}
+
 let toastTimer;
-function hideToast() { $('#toast').className = 'toast'; $('#toast').textContent = ''; }
+function hideToast() { $('#toast').classList.remove('show'); }
 function toast(text, kind = 'info') {
   const t = $('#toast');
-  t.className = `toast show ${kind}`;
   t.textContent = text;
+  t.className = `toast show ${kind}`;
   clearTimeout(toastTimer);
   toastTimer = setTimeout(hideToast, kind === 'error' ? 8000 : 4000);
 }
@@ -222,7 +298,7 @@ const friendly = e => e.status ? e.message : 'Could not reach the server. Check 
 function renderJoin() {
   document.body.classList.remove('signed-in', 'in-chat');
   document.title = 'Maata — say hello';
-  patch(root, `<section class="card welcome stack"><span class="brand-mark large" aria-hidden="true">${$('.brand-mark').innerHTML}</span><h1>Every connection begins with hello.</h1><p>No email. No password. Just conversations.</p>${joinError ? `<div class="error" role="alert">${esc(joinError)}</div>` : ''}<form id="join" class="stack"><label>Username<input name="name" required minlength="2" maxlength="24" autocomplete="off" placeholder="e.g. BlueSky"></label>${config.inviteRequired ? '<label>Invitation code<input name="invite" required autocomplete="off" maxlength="256"></label>' : ''}<label class="check"><input type="checkbox" name="adult" required><span>I confirm I am 18 or older.</span></label><label class="check"><input type="checkbox" name="agree" required><span>I agree to the private test rules: respect others, no harassment, no sharing sensitive information. Messages are not end-to-end encrypted.</span></label><button>Get started</button></form><small>No identity recovery. Private engineering test.</small></section>`);
+  patch(root, `<section class="welcome stack"><span class="brand-mark large" aria-hidden="true">${$('.brand-mark').innerHTML}</span><h1>Every connection begins with hello.</h1><p class="lead">No email. No password. Just conversations.</p>${joinError ? `<div class="error" role="alert">${esc(joinError)}</div>` : ''}<form id="join" class="stack card"><label>Username<input name="name" required minlength="2" maxlength="24" autocomplete="off" placeholder="e.g. BlueSky"></label>${config.inviteRequired ? '<label>Invitation code<input name="invite" required autocomplete="off" maxlength="256"></label>' : ''}<label class="check"><input type="checkbox" name="adult" required><span>I confirm I am 18 or older.</span></label><label class="check"><input type="checkbox" name="agree" required><span>I agree to the private test rules: respect others, no harassment, no sharing sensitive information. Messages are not end-to-end encrypted.</span></label><button>Get started</button></form><small>No identity recovery. Private engineering test.</small></section>`);
 }
 
 function bannerHtml() {
@@ -238,25 +314,43 @@ function personAction(p) {
   if (r?.status === 'accepted') return btn('Open chat', 'open', p.id);
   if (r?.status === 'pending') return r.from === me.id ? '<small class="status">Request sent</small>' : btn('View request', 'tab', 'Requests');
   if (restricted()) return '';
-  return canAsk(p.id) ? btn('Say hello', 'request', p.id) : '<small class="status">Not available</small>';
+  return canAsk(p.id) ? btn('Say hello', 'request', p.id, 'secondary hello') : '<small class="status">Not available</small>';
 }
-function peopleHtml() {
-  if (offline || expired) return `<div class="empty">${expired ? 'Start again to see who is online.' : 'You’re offline. People will appear when you reconnect.'}</div>`;
+function renderPeople() {
+  if (offline || expired) { patch($('#peopleHead'), ''); return patchList($('#people'), [], `<div class="empty">${expired ? 'Start again to see who is online.' : 'You’re offline. People will appear when you reconnect.'}</div>`); }
   const people = (state?.people || []).filter(p => p.name.toLowerCase().includes(search.trim().toLowerCase()));
   const none = search.trim() && state?.people.length ? 'No one online matches that name.' : 'No one available yet. Check back later.';
-  return `<div class="row spread online-heading"><h2>Online now</h2><span class="dot">● ${people.length} ${people.length === 1 ? 'person' : 'people'} online</span></div>${people.map(p => `<div class="person">${avatar(p.name)}<div class="grow"><b>${esc(p.name)}</b><div class="dot">● Available</div></div>${personAction(p)}</div>`).join('') || `<div class="empty">${none}</div>`}`;
+  patch($('#peopleHead'), `<h2>Online now</h2><span class="dot">${people.length} ${people.length === 1 ? 'person' : 'people'} online</span>`);
+  patchList($('#people'), people.map(p => ({ key: p.id, html: `<div class="person">${avatar(p.name)}<div class="grow"><b>${esc(p.name)}</b><div class="dot">Available</div></div>${personAction(p)}</div>` })), `<div class="empty">${none}</div>`);
 }
 function contentHtml(open, counts) {
-  if (tab === 'Discover') return `<h1>Say hello. 👋</h1><p>Good conversations begin with consent.</p><input id="search" type="search" aria-label="Search users" placeholder="Find someone to talk to" autocomplete="off"><div id="people"></div>`;
+  if (tab === 'Discover') return `<h1>Say hello. <span class="hand">👋</span></h1><p>Good conversations begin with consent.</p><input id="search" type="search" aria-label="Search users" placeholder="Find someone to talk to" autocomplete="off"><div id="peopleHead" class="row spread online-heading"></div><div id="people" class="list"></div>`;
   if (tab === 'Requests') return `<h1>Requests</h1><p>Conversation begins with mutual consent.</p>${open.map(r => `<div class="person">${avatar(r.other.name)}<div class="grow"><b>${esc(r.other.name)}</b><p>${r.from === me.id ? 'Sent request' : 'Incoming request'}</p><div class="actions">${r.from === me.id ? btn('Cancel', 'cancel', r.other.id) : (restricted() ? '' : btn('Accept', 'accept', r.other.id, 'primary') + btn('Decline', 'decline', r.other.id)) + btn('Block', 'block', r.other.id, 'danger')}</div></div></div>`).join('') || '<div class="empty">No pending requests.</div>'}`;
   if (tab === 'Chats') {
     const chats = requests().filter(r => r.status === 'accepted' || convo(r.other.id).length)
       .map(r => ({ r, last: convo(r.other.id).at(-1) })).sort((a, b) => (b.last?.time || b.r.time) - (a.last?.time || a.r.time));
-    return `<h1>Chats</h1><p>History stays in this browser.</p>${chats.map(({ r, last }) => `<div class="person ${peer === r.other.id ? 'current' : ''}">${avatar(r.other.name)}<div class="grow"><b>${esc(r.other.name)}</b>${badge(counts.get(r.other.id), 'unread')}<p class="preview">${esc(last ? (last.from === me.id ? 'You: ' : '') + last.text.slice(0, 80) : 'Start a conversation')}</p></div><div class="side">${last ? `<small>${esc(when(last.time))}</small>` : ''}${btn('Open', 'open', r.other.id)}</div></div>`).join('') || '<div class="empty">Accept a request to start chatting.</div>'}`;
+    return `<h1>Chats</h1><p>History stays in this browser.</p>${chats.map(({ r, last }) => `<div class="person ${peer === r.other.id ? 'current' : ''}">${avatar(r.other.name)}<div class="grow"><b>${esc(r.other.name)}</b>${badge(counts.get(r.other.id), 'unread')}<p class="preview">${typing.has(r.other.id) ? '<span class="is-typing">typing…</span>' : esc(last ? (last.from === me.id ? 'You: ' : '') + last.text.slice(0, 80) : 'Start a conversation')}</p></div><div class="side">${last ? `<small>${esc(when(last.time))}</small>` : ''}${btn('Open', 'open', r.other.id)}</div></div>`).join('') || '<div class="empty">Accept a request to start chatting.</div>'}`;
   }
-  return `<h1>Your profile</h1><div class="person">${avatar(me.name)}<div><b>${esc(me.name)}</b><p>Anonymous account</p></div></div><label>Availability<select id="visibility" ${restricted() || expired ? 'disabled' : ''}>${['available', 'busy', 'invisible'].map(x => `<option value="${x}" ${(me.visibility === 'offline' ? 'invisible' : me.visibility) === x ? 'selected' : ''}>${x[0].toUpperCase() + x.slice(1)}</option>`).join('')}</select></label><p>Verified strikes: ${me.strikes || 0} / 3</p>${me.strikes === 1 && me.sanction ? `<div class="warning">Warning: a moderator confirmed a report (${esc(me.sanction.reason.toLowerCase())}). A second strike pauses your account for 24 hours.</div>` : ''}<p>Local messages: ${history.length}</p><h2>Blocked people</h2>${(state?.blocked || []).map(x => `<div class="person">${avatar(x.name)}<div class="grow"><b>${esc(x.name)}</b></div>${btn('Unblock', 'unblock', x.id)}</div>`).join('') || '<p>You haven’t blocked anyone.</p>'}<h2>Linked devices</h2><p>QR transfer is a planned feature; not implemented in this build.</p>${btn('Request persistent storage', 'persist')}${btn('Clear local history', 'clear', '', 'danger')}${btn('Delete account', 'delete', '', 'danger')}`;
+  const choice = (name, value, options, off) => `<div class="segmented" role="radiogroup" aria-label="${name === 'visibility' ? 'Availability' : 'Appearance'}">${options.map(([v, label]) => `<label><input type="radio" name="${name}" value="${v}" ${v === value ? 'checked' : ''} ${off ? 'disabled' : ''}><span>${label}</span></label>`).join('')}</div>`;
+  const strikes = me.strikes || 0;
+  return `<h1>Your profile</h1><div class="identity">${avatar(me.name)}<div><b>${esc(me.name)}</b><p>Anonymous account</p></div></div>
+    <div class="group"><h2>Availability</h2>${choice('visibility', me.visibility === 'offline' ? 'invisible' : me.visibility, [['available', 'Available'], ['busy', 'Busy'], ['invisible', 'Invisible']], restricted() || expired)}</div>
+    <div class="group"><h2>Appearance</h2>${choice('theme', theme(), [['light', 'Light'], ['dark', 'Dark'], ['system', 'Match phone']])}</div>
+    <div class="group"><div class="row spread"><h2>Strikes</h2><span class="strikes" role="img" aria-label="${strikes} of 3 strikes">${[0, 1, 2].map(i => `<i ${i < strikes ? 'class="on"' : ''}></i>`).join('')}</span></div><p>${strikes ? `${strikes} of 3. Three strikes closes the account.` : 'None. Moderators add one only after confirming a report.'}</p>${strikes === 1 && me.sanction ? `<div class="warning">A moderator confirmed a report: ${esc(me.sanction.reason.toLowerCase())}. A second strike pauses your account for 24 hours.</div>` : ''}</div>
+    <div class="group"><h2>Blocked people</h2>${(state?.blocked || []).map(x => `<div class="person flat">${avatar(x.name)}<div class="grow"><b>${esc(x.name)}</b></div>${btn('Unblock', 'unblock', x.id)}</div>`).join('') || '<p>You haven’t blocked anyone.</p>'}</div>
+    <div class="group"><h2>Chat history</h2><p>${history.length} ${history.length === 1 ? 'message' : 'messages'} saved on this device only.</p><div class="actions">${btn('Keep it on this device', 'persist')}${btn('Clear history', 'clear', '', 'danger')}</div></div>
+    ${btn('Delete account', 'delete', '', 'danger')}`;
 }
 
+// When the keyboard or the typing dots take space, stay on the newest message unless the reader scrolled up.
+let threadSize;
+function keepAtEnd(t) {
+  let pinned = true;
+  t.onscroll = () => { pinned = t.scrollHeight - t.scrollTop - t.clientHeight < 60; };
+  threadSize?.disconnect();
+  threadSize = new ResizeObserver(() => { if (pinned) t.scrollTop = t.scrollHeight; });
+  threadSize.observe(t);
+}
 function renderDetail() {
   const detail = $('#detail');
   if (!peer) {
@@ -267,16 +361,26 @@ function renderDetail() {
   const p = user(peer), messages = convo(peer), live = accepted(peer), blocked = isBlocked(peer), fresh = detail._peer !== peer;
   if (fresh) {
     detail._html = null;
-    patch(detail, '<div class="chat"><div id="chatHead" class="stack tight"></div><div class="thread-wrap"><div class="thread" id="thread" role="log" aria-live="polite" aria-label="Messages" tabindex="0"></div><button type="button" id="jump" data-action="jump" hidden>New messages ↓</button></div><div id="compose"></div></div>');
+    patch(detail, '<div class="chat"><div id="chatHead" class="stack tight"></div><div class="thread-wrap"><div class="thread" id="thread" role="log" aria-live="polite" aria-label="Messages" tabindex="0"></div><button type="button" id="jump" data-action="jump" hidden>New messages</button></div><div id="typing" aria-hidden="true"><div><span class="dots"><i></i><i></i><i></i></span></div></div><div id="compose"></div></div>');
     detail._peer = peer;
+    keepAtEnd($('#thread'));
     detail._last = undefined;
   }
   const gone = isDeleted(p);
-  patch($('#chatHead'), `<div class="row"><button type="button" class="back secondary" data-action="back" data-id="" aria-label="Back to chats">←</button>${avatar(p.name)}<div class="grow"><b>${esc(p.name)}</b><p class="muted">${blocked ? 'Blocked' : live ? 'Conversation active' : 'Conversation ended'} · Not end-to-end encrypted</p></div></div><div class="actions">${btn('Report', 'report', peer)}${gone ? '' : blocked ? btn('Unblock', 'unblock', peer) : btn('Block', 'block', peer, 'danger')}${live ? btn('End chat', 'end', peer) : ''}${btn('Clear my copy', 'clear-peer', peer)}</div>`);
+  const isTyping = typing.has(peer) && live && !blocked;
+  patch($('#chatHead'), `<button type="button" class="back icon" data-action="back" data-id="" aria-label="Back to chats">${icons.back}</button>${avatar(p.name)}<div class="grow"><b>${esc(p.name)}</b><p class="muted" id="chatStatus"></p></div><button type="button" class="icon" data-action="menu" data-id="" aria-label="Chat options" aria-haspopup="true">${icons.more}</button><div id="chatMenu" class="menu" popover>${live ? btn('End chat', 'end', peer, 'item') : ''}${btn('Clear my copy', 'clear-peer', peer, 'item')}${btn('Report', 'report', peer, 'item')}${gone ? '' : blocked ? btn('Unblock', 'unblock', peer, 'item') : btn('Block', 'block', peer, 'item warn')}</div>`);
+  patch($('#chatStatus'), isTyping ? '<span class="is-typing">typing…</span>' : blocked ? 'Blocked' : live ? 'Not end-to-end encrypted' : 'Chat ended');
 
   const thread = $('#thread'), top = thread.scrollTop, atEnd = fresh || thread.scrollHeight - top - thread.clientHeight < 60;
   const last = messages.at(-1), isNew = last && last.id !== detail._last;
-  patch(thread, messages.map(m => `<div class="bubble ${m.from === me.id ? 'mine' : ''} ${picked === m.id ? 'picked' : ''}" tabindex="0" data-action="pick" data-id="${esc(m.id)}">${esc(m.text)}<small><span>${esc(when(m.time) === clock(m.time) ? clock(m.time) : `${when(m.time)}, ${clock(m.time)}`)}</span>${picked === m.id ? `<button type="button" class="link" data-action="delete-msg" data-id="${esc(m.id)}">Delete for me</button>` : ''}</small></div>`).join('') || '<div class="empty">Say something kind.</div>');
+  // Messages from one person within five minutes form a group; only the last shows its time.
+  const near = (a, b) => a && b && a.from === b.from && Math.abs(a.time - b.time) < 300000;
+  const stamp = t => when(t) === clock(t) ? clock(t) : `${when(t)}, ${clock(t)}`;
+  patchList(thread, messages.map((m, i) => {
+    const ends = !near(m, messages[i + 1]), on = picked === m.id;
+    return { key: m.id, html: `<div class="bubble ${m.from === me.id ? 'mine' : ''} ${near(messages[i - 1], m) ? '' : 'starts'} ${ends ? 'ends' : ''} ${on ? 'picked' : ''}" tabindex="0" data-action="pick" data-id="${esc(m.id)}"><span class="text">${esc(m.text)}</span>${ends || on ? `<small><span>${esc(stamp(m.time))}</span>${on ? `<button type="button" class="link" data-action="delete-msg" data-id="${esc(m.id)}">Delete for me</button>` : ''}</small>` : ''}</div>` };
+  }), live ? `<div class="joined"><div class="pair">${avatar(me.name)}${avatar(p.name)}</div><b>You both said yes</b><p>Say something kind to ${esc(p.name)}.</p></div>` : '<div class="empty">No messages here.</div>');
+  $('#typing').classList.toggle('on', isTyping);
   if (atEnd || (isNew && last.from === me.id)) { thread.scrollTop = thread.scrollHeight; $('#jump').hidden = true; }
   else { thread.scrollTop = top; if (isNew) $('#jump').hidden = false; }
   detail._last = last?.id;
@@ -284,7 +388,7 @@ function renderDetail() {
 
   const usable = live && !blocked && !restricted() && !expired;
   const again = !live && !blocked && !restricted() && !expired && !gone && canAsk(peer) && state?.people.some(x => x.id === peer);
-  if (patch($('#compose'), usable ? '<form id="send" class="composer"><input name="message" aria-label="Message" placeholder="Write a message…" maxlength="4000" autocomplete="off" required><button>Send</button></form>' : `<div class="row spread wrap"><p>${blocked ? 'You blocked this person.' : requestWith(peer)?.status === 'pending' ? 'Waiting for a reply to the request.' : 'Messaging unavailable.'}</p>${again ? btn('Say hello again', 'request', peer) : ''}</div>`) && usable)
+  if (patch($('#compose'), usable ? `<form id="send" class="composer"><input name="message" aria-label="Message" placeholder="Write a message…" maxlength="4000" autocomplete="off" enterkeyhint="send" required><button aria-label="Send">${icons.send}</button></form>` : `<div class="row spread wrap"><p>${blocked ? 'You blocked this person.' : requestWith(peer)?.status === 'pending' ? 'Waiting for a reply to the request.' : 'Messaging unavailable.'}</p>${again ? btn('Say hello again', 'request', peer) : ''}</div>`) && usable)
     $('#send').elements.message.value = drafts.get(peer)?.text || '';
   composerState();
 }
@@ -294,14 +398,17 @@ function composerState() {
   f.elements.message.readOnly = sending;
   const b = f.querySelector('button');
   b.disabled = sending;
-  b.textContent = sending ? 'Sending…' : 'Send';
+  f.classList.toggle('sending', sending);
+  f.classList.toggle('ready', Boolean(f.elements.message.value.trim()));
 }
 
+const tabNames = ['Discover', 'Requests', 'Chats', 'Profile'];
+let shown = {};
 function render() {
   if (!me) return renderJoin();
   if (!$('#nav')) {
     root._html = null;
-    patch(root, '<div id="banner"></div><div class="layout"><nav id="nav" class="card nav" aria-label="Main navigation"></nav><section id="content" class="card stack"></section><section id="detail" class="card detail stack" aria-label="Conversation"></section></div>');
+    patch(root, `<div id="banner"></div><div class="layout"><nav id="nav" class="nav" aria-label="Main navigation"><span class="nav-pill" aria-hidden="true"></span>${tabNames.map(t => `<button type="button" data-action="tab" data-id="${t}">${icons[t]}<span>${t}</span><span class="count"></span></button>`).join('')}</nav><section id="content" class="card stack"></section><section id="detail" class="card detail stack" aria-label="Conversation"></section></div>`);
   }
   document.body.classList.add('signed-in');
   document.body.classList.toggle('in-chat', Boolean(peer));
@@ -309,9 +416,24 @@ function render() {
   renderDetail(); // first, so an open chat counts as read below
   const open = requests().filter(r => r.status === 'pending'), incoming = open.filter(r => r.to === me.id).length;
   const counts = unread(), total = [...counts.values()].reduce((a, b) => a + b, 0);
-  patch($('#nav'), ['Discover', 'Requests', 'Chats', 'Profile'].map(t => `<button type="button" data-action="tab" data-id="${t}" ${tab === t ? 'class="active" aria-current="page"' : ''}>${t}${t === 'Requests' ? badge(open.length, 'pending') : t === 'Chats' ? badge(total, 'unread') : ''}</button>`).join(''));
+  const nav = $('#nav');
+  for (const b of nav.querySelectorAll('button')) {
+    const t = b.dataset.id, on = t === tab;
+    b.classList.toggle('active', on);
+    if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
+    patch(b.querySelector('.count'), t === 'Requests' ? badge(open.length, 'pending') : t === 'Chats' ? badge(total, 'unread') : '');
+  }
+  nav.style.setProperty('--at', tabNames.indexOf(tab));
   if (patch($('#content'), contentHtml(open, counts)) && tab === 'Discover') $('#search').value = search;
-  if (tab === 'Discover') patch($('#people'), peopleHtml());
+  if (tab === 'Discover') renderPeople();
+  // Movement follows direction: tabs slide the way you moved, a chat pushes in and slides back out.
+  const before = shown;
+  shown = { tab, peer, alerts: incoming + total };
+  if (peer && peer !== before.peer) play($('#detail'), 'push-in');
+  else if (!peer && before.peer) play($('#content'), 'from-left');
+  else if (before.tab && tab !== before.tab) play($('#content'), tabNames.indexOf(tab) > tabNames.indexOf(before.tab) ? 'from-right' : 'from-left');
+  if (tab === 'Discover' && before.tab !== 'Discover') play($('.hand'), 'wave');
+  if (shown.alerts > (before.alerts ?? shown.alerts)) play($('#bell'), 'ring');
   const alerts = incoming + total;
   $('#bell').classList.toggle('has-alerts', alerts > 0);
   $('#bell').setAttribute('aria-label', alerts ? `Activity: ${incoming} incoming requests, ${total} unread messages` : 'Activity: nothing new');
@@ -336,6 +458,15 @@ function dialog(html, onSubmit) {
   };
   d.showModal();
   return d;
+}
+// Replaces the browser's confirm box.
+function ask(title, text, yes, danger = true) {
+  return new Promise(resolve => {
+    let ok = false;
+    const d = dialog(`<form class="stack"><h2>${esc(title)}</h2><p>${esc(text)}</p><p class="form-error" role="alert"></p><div class="actions"><button ${danger ? 'class="danger"' : ''}>${esc(yes)}</button><button type="button" class="secondary" data-close>Cancel</button></div></form>`, (f, fail, d) => { ok = true; d.close(); });
+    d.classList.add('confirm');
+    d.addEventListener('close', () => resolve(ok));
+  });
 }
 const reasons = ['Harassment', 'Unwanted sexual messages', 'Spam or scam', 'Threats', 'Suspected underage user', 'Other'];
 function reportDialog(id) {
@@ -365,32 +496,38 @@ function appealDialog() {
 }
 
 /* ---------- Actions ---------- */
-function go(next) { tab = next; peer = null; picked = null; render(); scrollTo(0, 0); }
+function go(next) { sendTyping(false); tab = next; peer = null; picked = null; render(); scrollTo(0, 0); }
 const actions = {
   tab: go,
-  open(id) { hideToast(); peer = id; tab = 'Chats'; render(); },
+  open(id) { hideToast(); sendTyping(false); peer = id; tab = 'Chats'; render(); },
   back() { go('Chats'); },
   jump() { const t = $('#thread'); t.scrollTop = t.scrollHeight; $('#jump').hidden = true; },
   bell() { go(requests().some(r => r.status === 'pending' && r.to === me.id) || !unread().size ? 'Requests' : 'Chats'); },
+  menu() {
+    const m = $('#chatMenu'), at = $('[data-action=menu]').getBoundingClientRect();
+    m.style.top = `${at.bottom + 6}px`;
+    m.style.right = `${document.documentElement.clientWidth - at.right}px`;
+    m.togglePopover?.();
+  },
   report: reportDialog,
   appeal: appealDialog,
   async request(id) { await api('request', { target: id }); toast(`Request sent to ${user(id).name}.`); await refresh(); },
   async accept(id) { await api('decision', { target: id, action: 'accept' }); peer = id; tab = 'Chats'; await refresh(); },
   async decline(id) { await api('decision', { target: id, action: 'decline' }); await refresh(); },
   async cancel(id) { await api('decision', { target: id, action: 'cancel' }); await refresh(); },
-  async block(id) { if (confirm(`Block ${user(id).name}? They won’t be able to contact you.`)) { await api('block', { target: id }); await refresh(); } },
+  async block(id) { if (await ask(`Block ${user(id).name}?`, 'They won’t be able to contact you. You can unblock them in your profile.', 'Block')) { await api('block', { target: id }); await refresh(); } },
   async unblock(id) { await api('unblock', { target: id }); toast(`${user(id).name} unblocked. Either of you can say hello again.`); await refresh(); },
-  async end(id) { if (confirm('End conversation?')) { await api('end', { target: id }); await refresh(); } },
+  async end(id) { if (await ask('End this chat?', 'Neither of you can send more messages unless you say hello again and it’s accepted.', 'End chat')) { await api('end', { target: id }); await refresh(); } },
   // Tap a message to show its delete option; tap again to hide it. Ignored while text is being selected.
   pick(id) { if (String(getSelection())) return; picked = picked === id ? null : id; render(); },
   async 'delete-msg'(id) { picked = null; await removeMessages([id]); render(); },
-  async 'clear-peer'(id) { if (confirm('Delete your local copy? Other users keep theirs.')) { await removeMessages(convo(id).map(m => m.id)); render(); } },
-  async clear() { if (confirm('Delete your local copy of every chat? Other users keep theirs.')) { await removeMessages(history.map(m => m.id)); render(); } },
-  async persist() { toast(await navigator.storage?.persist?.() ? 'Persistent storage granted.' : 'Your browser did not grant persistent storage.'); },
-  async restart() { if (confirm('Start again with a new username? This deletes the chat history saved in this browser.')) { await forget(); joinError = ''; render(); } },
+  async 'clear-peer'(id) { if (await ask('Clear your copy?', `This removes the messages from this device. ${user(id).name} keeps their copy.`, 'Clear my copy')) { await removeMessages(convo(id).map(m => m.id)); render(); } },
+  async clear() { if (await ask('Clear all chat history?', 'This removes every message from this device. Other people keep their copies.', 'Clear history')) { await removeMessages(history.map(m => m.id)); render(); } },
+  async persist() { toast(await navigator.storage?.persist?.() ? 'Done. Your browser will try to keep your chats.' : 'Your browser didn’t allow it. It may clear chats if space runs low.'); },
+  async restart() { if (await ask('Start again?', 'You’ll choose a new username. Chat history saved on this device is deleted.', 'Delete history and start')) { await forget(); joinError = ''; render(); } },
   async delete() {
     if (expired) return actions.restart();
-    if (!confirm('Permanently delete this account? No recovery.')) return;
+    if (!await ask('Delete your account?', 'This can’t be undone. Your username, requests and history on this device are removed.', 'Delete account')) return;
     await api('delete', {});
     await forget();
     joinError = '';
@@ -400,6 +537,7 @@ const actions = {
 document.addEventListener('click', async e => {
   const b = e.target.closest('[data-action]');
   if (!b || !me) return;
+  if (b.closest('.menu')) b.closest('.menu').hidePopover?.();
   try { await actions[b.dataset.action]?.(b.dataset.id); }
   catch (x) { toast(friendly(x), 'error'); refresh(); }
 });
@@ -432,6 +570,7 @@ root.addEventListener('submit', async e => {
     const previous = drafts.get(target), draft = previous?.text === text ? previous : { text, id: crypto.randomUUID() };
     drafts.set(target, draft);
     sending = true;
+    typingSent = { to: null, at: 0 }; // the message itself ends the typing state for the other person
     composerState();
     try {
       const r = await deliver({ target, text, id: draft.id });
@@ -447,7 +586,8 @@ root.addEventListener('submit', async e => {
   }
 });
 root.addEventListener('change', async e => {
-  if (e.target.id !== 'visibility') return;
+  if (e.target.name === 'theme') { localStorage.setItem('maata.theme', e.target.value); applyTheme(); }
+  if (e.target.name !== 'visibility') return;
   try { await api('visibility', { value: e.target.value }); await refresh(); }
   catch (x) { toast(friendly(x), 'error'); $('#content')._html = null; render(); }
 });
@@ -455,18 +595,19 @@ root.addEventListener('input', e => {
   if (e.target.name === 'message' && peer) {
     const text = e.target.value;
     if (drafts.get(peer)?.text !== text) drafts.set(peer, { text, id: crypto.randomUUID() });
+    composerState();
+    sendTyping(Boolean(text.trim()));
   }
-  if (e.target.id === 'search') { search = e.target.value; patch($('#people'), peopleHtml()); }
+  if (e.target.id === 'search') { search = e.target.value; renderPeople(); }
 });
 
 /* ---------- Start ---------- */
 // Keep the full-screen mobile chat above the on-screen keyboard.
 // iPhones do two things when it opens: shrink the visible area and slide the page up. Follow both.
 function fit() {
-  const v = window.visualViewport, t = $('#thread'), atEnd = t && t.scrollHeight - t.scrollTop - t.clientHeight < 60;
+  const v = window.visualViewport;
   document.documentElement.style.setProperty('--visible-height', `${v.height}px`);
   document.documentElement.style.setProperty('--visible-top', `${Math.max(0, v.offsetTop)}px`);
-  if (atEnd) t.scrollTop = t.scrollHeight;
 }
 if (window.visualViewport) { fit(); for (const e of ['resize', 'scroll']) visualViewport.addEventListener(e, fit); }
 
@@ -487,8 +628,9 @@ window.addEventListener('online', () => { connectSocket(); refresh(); });
 // Installed app only: Android back button, and reconnecting when the app returns to the foreground.
 const native = window.Capacitor?.isNativePlatform?.() ? window.Capacitor.Plugins?.App : null;
 native?.addListener('backButton', () => {
-  const open = [...document.querySelectorAll('dialog[open]')].at(-1);
+  const open = [...document.querySelectorAll('dialog[open]')].at(-1), menu = $('#chatMenu');
   if (open) open.close();
+  else if (menu?.matches(':popover-open')) menu.hidePopover();
   else if (me && peer) go('Chats');
   else if (me && tab !== 'Discover') go('Discover');
   else native.minimizeApp();

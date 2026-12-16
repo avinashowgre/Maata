@@ -1,6 +1,6 @@
 // Local prototype: transport only, not E2EE. Use maintained ws, never custom framing.
 import { WebSocketServer, WebSocket } from 'ws';
-export async function attachRealtime(server,{originOk,auth,active,api,users,sessions,rate,clientIp}){
+export async function attachRealtime(server,{originOk,auth,active,api,users,sessions,rate,clientIp,connected}){
  const wss=new WebSocketServer({noServer:true,maxPayload:16384,perMessageDeflate:false,clientTracking:true});
  const peers=new Map();
  function send(ws,data){if(ws.readyState!==WebSocket.OPEN)return;if(ws.bufferedAmount>65536){ws.close(1013,'Slow connection');return;}ws.send(JSON.stringify(data));}
@@ -14,10 +14,13 @@ export async function attachRealtime(server,{originOk,auth,active,api,users,sess
   ws.on('error',()=>{});ws.on('pong',()=>{ctx.alive=true;});
   ws.on('close',()=>{clearTimeout(deadline);peers.delete(ws);});
   ws.on('message',async(raw,binary)=>{
-   if(ctx.working){ws.close(1008,'Concurrent commands');return;}ctx.working=true;
+   // A typing signal can share a packet with a send; drop it rather than treat it as an overlapping command.
+   if(ctx.working){try{if(JSON.parse(raw.toString()).type==='typing')return;}catch{}ws.close(1008,'Concurrent commands');return;}ctx.working=true;
    try{if(binary)throw Error('Text frames required');const m=JSON.parse(raw.toString());rate('socket:'+(ctx.id||ip),240,60000);
     if(!ctx.id){if(m.type!=='auth'||typeof m.token!=='string'||m.token.length!==64)throw Error('Authentication required');const u=auth({headers:{authorization:'Bearer '+m.token}});if([...peers.values()].filter(x=>x.id===u.id).length>=3)throw Error('Connection limit');ctx.id=u.id;ctx.token=m.token;clearTimeout(deadline);send(ws,{type:'ready'});return;}
     const u=auth({headers:{authorization:'Bearer '+ctx.token}});active(u);
+    // Typing is relayed only inside an accepted, unblocked conversation. It is never stored or logged.
+    if(m.type==='typing'){if(typeof m.target==='string'&&connected(u.id,m.target))for(const [other,c] of peers)if(c.id===m.target)send(other,{type:'typing',from:u.id,on:m.on===true});return;}
     if(m.type!=='send'||typeof m.rid!=='string'||m.rid.length>80||!m.body||typeof m.body!=='object')throw Error('Unknown command');
     // The same server-side consent, block, suspension, quota and validation path as HTTP.
     const response={status:500,writeHead(status){this.status=status;},end(body){send(ws,{type:'result',rid:m.rid,status:this.status,data:JSON.parse(body)});}};

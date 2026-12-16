@@ -15,7 +15,7 @@ async function join(browser, url, name, native) {
   await p.getByRole('textbox', { name: 'Username' }).fill(p.name);
   for (const x of await p.getByRole('checkbox').all()) await x.check();
   await p.getByRole('button', { name: 'Get started' }).click();
-  await expect(p.locator('#network')).toHaveText('Realtime');
+  await expect(p.locator('#network')).toHaveText('Online');
   return p;
 }
 test('installed app chats with a web user and handles the Android back button', async ({ browser, baseURL }) => {
@@ -28,6 +28,10 @@ test('installed app chats with a web user and handles the Android back button', 
   await app.getByRole('button', { name: 'Send' }).tap();
   await expect(web.locator('.bubble', { hasText: 'hello from the app' })).toBeVisible();
   const back = () => app.evaluate(() => window.handlers.backButton());
+  await app.getByRole('button', { name: 'Chat options' }).tap();
+  await back();
+  await expect(app.locator('#chatMenu')).toBeHidden();
+  await app.getByRole('button', { name: 'Chat options' }).tap();
   await app.getByRole('button', { name: 'Report', exact: true }).tap();
   await back();
   await expect(app.getByRole('dialog')).toHaveCount(0);
