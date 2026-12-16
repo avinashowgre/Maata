@@ -24,7 +24,6 @@ jobs:
         run: cargo build --release --target wasm32-unknown-unknown
       - run: cargo install wasm-bindgen-cli --version 0.2.100 --locked
       - run: |
-          wasm-bindgen --target nodejs --out-dir pkg-node target/wasm32-unknown-unknown/release/maata_crypto.wasm
           wasm-bindgen --target web --out-dir pkg-web target/wasm32-unknown-unknown/release/maata_crypto.wasm
           ls -l pkg-web
       - run: node --test tests/*.test.mjs

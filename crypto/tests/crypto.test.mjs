@@ -2,8 +2,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
-import { createRequire } from 'node:module';
-const { Account, Session, verify } = createRequire(import.meta.url)('../pkg-node/maata_crypto.js');
+import { readFileSync } from 'node:fs';
+import { initSync, Account, Session, verify } from '../pkg-web/maata_crypto.js';
+initSync({ module: readFileSync(new URL('../pkg-web/maata_crypto_bg.wasm', import.meta.url)) });
 
 function pair() {
   const ann = new Account(), ben = new Account();
