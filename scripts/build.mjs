@@ -7,5 +7,5 @@ for(const page of ['index.html','admin.html','mockups.html']){const html=await r
 const manifest=JSON.parse(await readFile(path.join(pub,'manifest.webmanifest'),'utf8'));for(const icon of manifest.icons)required.add(icon.src.replace(/^\//,''));
 for(const file of required)await access(path.join(pub,file));
 await rm('dist',{recursive:true,force:true});await mkdir('dist');
-for(const file of ['public','server.mjs','realtime.mjs','storage.mjs','tracked.mjs','keys.mjs','package.json','README.md','BETA_HANDOFF.md'])await cp(file,path.join('dist',file),{recursive:true});
+for(const file of ['public','server.mjs','realtime.mjs','storage.mjs','tracked.mjs','keys.mjs','core.mjs','live.mjs','records.mjs','package.json','README.md','BETA_HANDOFF.md'])await cp(file,path.join('dist',file),{recursive:true});
 console.log(`Local runtime staged in dist/; ${required.size} static references verified. No production deployment.`);

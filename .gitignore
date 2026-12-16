@@ -12,3 +12,5 @@ dist/
 *.db
 *.db-*
 /data/
+.wrangler/
+.dev.vars

@@ -1,0 +1,29 @@
+# Runs Maata inside Cloudflare's own runtime (workerd) and repeats every live browser test there.
+# Nothing is deployed and no Cloudflare account is used.
+name: Cloudflare runtime
+on:
+  push:
+    branches: [main, cloudflare]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    container: mcr.microsoft.com/playwright:v1.57.0-noble
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: npm install
+      - run: npx wrangler --version && npx wrangler deploy --dry-run --outdir /tmp/out && ls -l /tmp/out
+      - run: npm run test:cloudflare
+      - run: npm run test:e2e
+        env:
+          MAATA_TEST_HOST: cloudflare
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: cloudflare-failure
+          path: test-results/
+          retention-days: 3
+          if-no-files-found: ignore

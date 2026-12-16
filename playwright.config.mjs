@@ -20,7 +20,7 @@ export default defineConfig({
     trace: 'retain-on-failure', screenshot: 'only-on-failure',
   },
   webServer: {command: 'node tests/visual/start-server.mjs', url: `http://127.0.0.1:${port}/`,
-    reuseExistingServer: false, timeout: 15_000, stdout: 'ignore', stderr: 'pipe'},
+    reuseExistingServer: false, timeout: 90_000, stdout: 'ignore', stderr: 'pipe'},
   projects: [
     {name:'mobile', testMatch:'**/screens.spec.mjs', use:{viewport:{width:390,height:844},isMobile:true,hasTouch:true}},
     {name:'tablet', testMatch:'**/screens.spec.mjs', use:{viewport:{width:768,height:1024},hasTouch:true}},

@@ -85,12 +85,13 @@ function connectSocket() {
       else x.reject(Object.assign(new Error(m.data.error || 'Send failed.'), { status: m.status }));
     }
   };
-  ws.onclose = () => {
+  ws.onclose = e => {
     if (socket !== ws) return;
     socketReady = false;
     for (const x of pending.values()) { clearTimeout(x.timer); x.reject(new Error('Connection interrupted.')); }
     pending.clear();
-    if (token && !expired) {
+    // 4000: this account is open in newer tabs. Reconnect when this one is looked at again.
+    if (token && !expired && e.code !== 4000) {
       reconnectTimer = setTimeout(connectSocket, reconnectDelay);
       reconnectDelay = Math.min(60000, reconnectDelay * 2);
     }

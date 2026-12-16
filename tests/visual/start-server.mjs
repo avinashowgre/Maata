@@ -6,8 +6,14 @@ process.env.MAATA_ADMIN_TOKEN = 'synthetic-visual-test-admin';
 // Each browser context sends its own address, so tests do not share one sign-up limit.
 process.env.MAATA_TRUST_PROXY = '1';
 process.env.MAATA_APP_ORIGINS = 'http://127.0.0.1:4184';
-const {server} = await import('../../server.mjs');
-server.listen(4183,'127.0.0.1');
+if (process.env.MAATA_TEST_HOST === 'cloudflare') {
+  // The same browser tests against Cloudflare's own runtime.
+  const {startWorker} = await import('../cloudflare/runtime.mjs');
+  await startWorker({port: 4183, appOrigins: process.env.MAATA_APP_ORIGINS});
+} else {
+  const {server} = await import('../../server.mjs');
+  server.listen(4183,'127.0.0.1');
+}
 
 // The app bundle on its own origin, as it runs inside the iPhone and Android shells.
 const {build} = await import('../../mobile/scripts/build-web.mjs');
