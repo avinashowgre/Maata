@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.6.0
+
+### Added
+- Runs on Cloudflare's free plan with permanent storage (`worker.mjs`, `wrangler.jsonc`, docs/CLOUDFLARE.md). Node hosting still works.
+- All live browser tests now also run inside Cloudflare's runtime.
+
+### Changed
+- The rules moved from `server.mjs` to `core.mjs`, shared by both hosts. Behaviour is unchanged.
+- With more than three tabs or devices open on one account, the oldest pauses its live connection instead of the newest being refused.
+
 ## 0.5.0
 
 ### Added
