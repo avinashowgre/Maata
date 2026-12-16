@@ -20,7 +20,12 @@ export async function startWorker({ port, appOrigins = 'https://localhost', stat
   for (const s of ['SIGTERM', 'SIGINT']) process.once(s, () => process.exit());
   for (let i = 0; i < 240; i++) {
     if (child.exitCode !== null) break;
-    try { if ((await fetch(`http://127.0.0.1:${port}/api/config`)).status < 600) return { stop, dir, log: () => log }; } catch {}
+    try {
+      const r = await fetch(`http://127.0.0.1:${port}/api/config`);
+      if (r.headers.get('content-type')?.includes('json')) return { stop, dir, log: () => log };
+      const page = await r.text();
+      if (i > 60) { await stop(); throw Object.assign(Error(`Unexpected reply ${r.status}: ${page.replace(/<style[\s\S]*?<\/style>|<script[\s\S]*?<\/script>|<[^>]+>/g, ' ').replace(/\s+/g, ' ').slice(0, 900)}\n${log}`), { fatal: true }); }
+    } catch (e) { if (e.fatal) throw e; }
     await new Promise(r => setTimeout(r, 250));
   }
   await stop();
