@@ -1,0 +1,39 @@
+# Builds the encryption module and tests the compiled result. Nothing is published or deployed.
+name: Encryption core
+on:
+  push:
+    branches: [e2ee]
+  pull_request:
+    paths: ['crypto/**']
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: crypto
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: rustup toolchain install stable --profile minimal --target wasm32-unknown-unknown && rustup default stable
+      - name: Build WebAssembly
+        run: cargo build --release --target wasm32-unknown-unknown
+      - run: cargo install wasm-bindgen-cli --version 0.2.100 --locked
+      - run: |
+          wasm-bindgen --target nodejs --out-dir pkg-node target/wasm32-unknown-unknown/release/maata_crypto.wasm
+          wasm-bindgen --target web --out-dir pkg-web target/wasm32-unknown-unknown/release/maata_crypto.wasm
+          ls -l pkg-web
+      - run: node --test tests/*.test.mjs
+      - name: Check dependencies for known vulnerabilities
+        run: cargo install cargo-audit --locked && cargo audit
+      - uses: actions/upload-artifact@v4
+        with:
+          name: maata-crypto
+          path: |
+            crypto/pkg-web/
+            crypto/Cargo.lock
+          retention-days: 14
