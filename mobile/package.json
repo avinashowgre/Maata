@@ -7,7 +7,7 @@
     "build": "node scripts/build-web.mjs",
     "add:android": "cap add android && npm run icons -- --android && npm run harden",
     "add:ios": "cap add ios && npm run icons -- --ios",
-    "icons": "capacitor-assets generate --iconBackgroundColor #38bdf8 --splashBackgroundColor #f0f9ff",
+    "icons": "capacitor-assets generate --iconBackgroundColor \"#38bdf8\" --splashBackgroundColor \"#f0f9ff\"",
     "harden": "node scripts/harden-android.mjs",
     "sync": "cap sync",
     "android": "cap sync android && cap open android",
