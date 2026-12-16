@@ -9,6 +9,7 @@ let config = { inviteRequired: false };
 let token = localStorage.getItem('maata.session') || '';
 let me = null, state = null, history = [], initialized = false, expired = false, offline = false;
 let tab = 'Discover', peer = null, search = '', joinError = '', sending = false;
+let picked = null; // the one message whose delete option is showing
 const drafts = new Map();
 
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -275,7 +276,7 @@ function renderDetail() {
 
   const thread = $('#thread'), top = thread.scrollTop, atEnd = fresh || thread.scrollHeight - top - thread.clientHeight < 60;
   const last = messages.at(-1), isNew = last && last.id !== detail._last;
-  patch(thread, messages.map(m => `<div class="bubble ${m.from === me.id ? 'mine' : ''}">${esc(m.text)}<small><span>${esc(when(m.time) === clock(m.time) ? clock(m.time) : `${when(m.time)}, ${clock(m.time)}`)}</span><button type="button" class="link" data-action="delete-msg" data-id="${esc(m.id)}" aria-label="Delete my copy">Delete</button></small></div>`).join('') || '<div class="empty">Say something kind.</div>');
+  patch(thread, messages.map(m => `<div class="bubble ${m.from === me.id ? 'mine' : ''} ${picked === m.id ? 'picked' : ''}" tabindex="0" data-action="pick" data-id="${esc(m.id)}">${esc(m.text)}<small><span>${esc(when(m.time) === clock(m.time) ? clock(m.time) : `${when(m.time)}, ${clock(m.time)}`)}</span>${picked === m.id ? `<button type="button" class="link" data-action="delete-msg" data-id="${esc(m.id)}">Delete for me</button>` : ''}</small></div>`).join('') || '<div class="empty">Say something kind.</div>');
   if (atEnd || (isNew && last.from === me.id)) { thread.scrollTop = thread.scrollHeight; $('#jump').hidden = true; }
   else { thread.scrollTop = top; if (isNew) $('#jump').hidden = false; }
   detail._last = last?.id;
@@ -364,7 +365,7 @@ function appealDialog() {
 }
 
 /* ---------- Actions ---------- */
-function go(next) { tab = next; peer = null; render(); scrollTo(0, 0); }
+function go(next) { tab = next; peer = null; picked = null; render(); scrollTo(0, 0); }
 const actions = {
   tab: go,
   open(id) { hideToast(); peer = id; tab = 'Chats'; render(); },
@@ -380,7 +381,9 @@ const actions = {
   async block(id) { if (confirm(`Block ${user(id).name}? They won’t be able to contact you.`)) { await api('block', { target: id }); await refresh(); } },
   async unblock(id) { await api('unblock', { target: id }); toast(`${user(id).name} unblocked. Either of you can say hello again.`); await refresh(); },
   async end(id) { if (confirm('End conversation?')) { await api('end', { target: id }); await refresh(); } },
-  async 'delete-msg'(id) { await removeMessages([id]); render(); },
+  // Tap a message to show its delete option; tap again to hide it. Ignored while text is being selected.
+  pick(id) { if (String(getSelection())) return; picked = picked === id ? null : id; render(); },
+  async 'delete-msg'(id) { picked = null; await removeMessages([id]); render(); },
   async 'clear-peer'(id) { if (confirm('Delete your local copy? Other users keep theirs.')) { await removeMessages(convo(id).map(m => m.id)); render(); } },
   async clear() { if (confirm('Delete your local copy of every chat? Other users keep theirs.')) { await removeMessages(history.map(m => m.id)); render(); } },
   async persist() { toast(await navigator.storage?.persist?.() ? 'Persistent storage granted.' : 'Your browser did not grant persistent storage.'); },
@@ -400,6 +403,8 @@ document.addEventListener('click', async e => {
   try { await actions[b.dataset.action]?.(b.dataset.id); }
   catch (x) { toast(friendly(x), 'error'); refresh(); }
 });
+
+root.addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && e.target.dataset?.action === 'pick') { e.preventDefault(); e.target.click(); } });
 
 root.addEventListener('submit', async e => {
   e.preventDefault();
@@ -456,8 +461,14 @@ root.addEventListener('input', e => {
 
 /* ---------- Start ---------- */
 // Keep the full-screen mobile chat above the on-screen keyboard.
-const fit = () => document.documentElement.style.setProperty('--visible-height', `${window.visualViewport.height}px`);
-if (window.visualViewport) { fit(); visualViewport.addEventListener('resize', fit); }
+// iPhones do two things when it opens: shrink the visible area and slide the page up. Follow both.
+function fit() {
+  const v = window.visualViewport, t = $('#thread'), atEnd = t && t.scrollHeight - t.scrollTop - t.clientHeight < 60;
+  document.documentElement.style.setProperty('--visible-height', `${v.height}px`);
+  document.documentElement.style.setProperty('--visible-top', `${Math.max(0, v.offsetTop)}px`);
+  if (atEnd) t.scrollTop = t.scrollHeight;
+}
+if (window.visualViewport) { fit(); for (const e of ['resize', 'scroll']) visualViewport.addEventListener(e, fit); }
 
 try { config = await api('config'); } catch {}
 if (token) {

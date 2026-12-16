@@ -15,7 +15,8 @@ test('consent, messaging and local-only delete',async({browser,baseURL})=>{
  await nav(pa,'Chats').click();await expect(card(pa,bn).getByRole('button',{name:'Open'})).toBeVisible({timeout:30000});await card(pa,bn).getByRole('button',{name:'Open'}).click();
  await pa.getByRole('textbox',{name:'Message'}).fill('Synthetic test message');await pa.getByRole('button',{name:'Send',exact:true}).click();
  await expect(pb.locator('.bubble').filter({hasText:'Synthetic test message'})).toBeVisible({timeout:30000});
- await pa.locator('.bubble').filter({hasText:'Synthetic test message'}).getByRole('button',{name:'Delete my copy'}).click();
+ await pa.locator('.bubble').filter({hasText:'Synthetic test message'}).click();
+ await pa.locator('.bubble').filter({hasText:'Synthetic test message'}).getByRole('button',{name:'Delete for me'}).click();
  await expect(pa.locator('.bubble').filter({hasText:'Synthetic test message'})).toHaveCount(0);await expect(pb.locator('.bubble').filter({hasText:'Synthetic test message'})).toBeVisible();
  await pb.reload();await nav(pb,'Chats').click();await card(pb,an).getByRole('button',{name:'Open'}).click();await expect(pb.locator('.bubble').filter({hasText:'Synthetic test message'})).toBeVisible();
  }finally{await a.close();await b.close();}

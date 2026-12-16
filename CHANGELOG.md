@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.1
+
+### Fixed
+- On iPhone, opening the keyboard no longer pushes the conversation off screen.
+- Delete is no longer shown on every message. Tap a message to show "Delete for me"; it removes only your copy.
+
 ## 0.3.0
 
 ### Added

@@ -22,9 +22,12 @@ fieldset{border:0;margin:0;padding:0;min-width:0}legend{font-size:14px;margin-bo
 .toast{position:fixed;bottom:28px;width:max-content;left:50%;transform:translateX(-50%);z-index:20;max-width:min(92vw,480px);padding:12px 18px;border-radius:14px;background:#0f172a;color:#fff;font-size:14px;box-shadow:0 8px 30px #0f172a40;visibility:hidden}.toast.show{visibility:visible}.toast.error{background:#991b1b;color:#fff}
 @media(max-width:900px){header .pill{margin-left:auto}body:not(.in-chat) .detail{display:none}.in-chat #content{display:none}.back{display:grid;place-items:center}}
 @media(max-width:620px){header{gap:10px}.layout>section.detail{padding:12px}
-.in-chat{overflow:hidden}.in-chat #nav,.in-chat footer{display:none}.in-chat .layout>section.detail{position:fixed;top:0;left:0;right:0;height:var(--visible-height,100dvh);z-index:5;border:0;border-radius:0;padding:max(10px,var(--safe-top)) 12px max(10px,var(--safe-bottom));display:flex;flex-direction:column}
+.in-chat{overflow:hidden}.in-chat #nav,.in-chat footer{display:none}.in-chat .layout>section.detail{position:fixed;top:var(--visible-top,0px);left:0;right:0;height:var(--visible-height,100dvh);z-index:5;border:0;border-radius:0;padding:max(10px,var(--safe-top)) 12px max(10px,var(--safe-bottom));display:flex;flex-direction:column}
 .in-chat .chat{flex:1;min-height:0;width:100%;gap:10px}.in-chat .thread{height:auto}.in-chat .actions button{padding:6px 11px}.composer input{font-size:16px}.toast{bottom:calc(92px + var(--safe-bottom))}.modal{padding:18px;max-height:92vh}}
 
 /* Notches and system bars. Capacitor supplies --safe-area-inset-*; browsers supply env(). */
 :root{--safe-top:var(--safe-area-inset-top,env(safe-area-inset-top,0px));--safe-bottom:var(--safe-area-inset-bottom,env(safe-area-inset-bottom,0px))}
 header{padding-top:calc(16px + var(--safe-top))}@media(max-width:620px){header{padding-top:calc(10px + var(--safe-top))}}
+
+/* v0.3.1: tap a message for its delete option */
+.bubble{cursor:pointer}.bubble small{min-height:0}.bubble.picked{outline:2px solid #7dd3fc}

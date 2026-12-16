@@ -147,3 +147,46 @@ test('join error keeps what was typed', async ({ browser, baseURL }) => {
   await expect(p.getByRole('textbox', { name: 'Username' })).toHaveValue(a.name);
   await expect(p.getByRole('checkbox').first()).toBeChecked();
 });
+
+test('iPhone keyboard: header, messages and message box all stay in the visible area', async ({ browser, baseURL }) => {
+  const [a, b] = await pair(browser, baseURL, {}, phone);
+  await open(b, a);
+  for (let i = 0; i < 12; i++) await send(a, b, 'keyboard message ' + i);
+  await expect(bubble(b, 'keyboard message 11')).toBeVisible();
+  // iOS shrinks the visual viewport and offsets it; Chromium does not, so imitate it.
+  const keyboard = (height, offsetTop) => b.evaluate(([height, offsetTop]) => {
+    Object.defineProperty(visualViewport, 'height', { value: height, configurable: true });
+    Object.defineProperty(visualViewport, 'offsetTop', { value: offsetTop, configurable: true });
+    visualViewport.dispatchEvent(new Event('resize'));
+    visualViewport.dispatchEvent(new Event('scroll'));
+  }, [height, offsetTop]);
+  const inside = async (selector, top, bottom) => {
+    const box = await b.locator(selector).boundingBox();
+    expect(box.y).toBeGreaterThanOrEqual(top);
+    expect(box.y + box.height).toBeLessThanOrEqual(bottom);
+  };
+  await keyboard(437, 330);
+  await inside('#chatHead', 330, 767);
+  await inside('#send', 330, 767);
+  await inside('.bubble:last-child', 330, 767);
+  await keyboard(844, 0);
+  await inside('#chatHead', 0, 844);
+  await inside('#send', 700, 844);
+});
+
+test('delete shows only on the tapped message', async ({ browser, baseURL }) => {
+  const [a, b] = await pair(browser, baseURL, {}, phone);
+  await open(b, a);
+  await send(a, b, 'first'); await send(a, b, 'second');
+  await expect(bubble(b, 'second')).toBeVisible();
+  const del = b.getByRole('button', { name: 'Delete for me' });
+  await expect(del).toHaveCount(0);
+  await bubble(b, 'first').tap();
+  await expect(del).toHaveCount(1);
+  await bubble(b, 'second').tap();
+  await expect(bubble(b, 'second').getByRole('button')).toHaveCount(1);
+  await expect(del).toHaveCount(1);
+  await del.tap();
+  await expect(bubble(b, 'second')).toHaveCount(0);
+  await expect(bubble(b, 'first')).toBeVisible();
+});
