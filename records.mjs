@@ -12,7 +12,7 @@ export function openRecords(driver, hexKey) {
   const seal = (aad, value) => {
     const nonce = randomBytes(12), c = createCipheriv('aes-256-gcm', key, nonce);
     c.setAAD(Buffer.from(aad));
-    const enc = Buffer.concat([c.update(JSON.stringify(value)), c.final()]);
+    const enc = Buffer.concat([c.update(JSON.stringify(value), 'utf8'), c.final()]);
     return Buffer.concat([nonce, c.getAuthTag(), enc]);
   };
   const unseal = (aad, data) => {
