@@ -1,8 +1,10 @@
-# Builds the encryption module and tests the compiled result. Nothing is published or deployed.
+# Builds the encryption module, tests the compiled result, and commits it to public/crypto on the
+# e2ee branch only (Render has no Rust toolchain). Nothing is published or deployed.
 name: Encryption core
 on:
   push:
     branches: [e2ee]
+    paths: ['crypto/**', '.github/workflows/crypto.yml']
   pull_request:
     paths: ['crypto/**']
 permissions:
@@ -11,6 +13,8 @@ jobs:
   build:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    permissions:
+      contents: write
     defaults:
       run:
         working-directory: crypto
@@ -36,3 +40,14 @@ jobs:
             crypto/pkg-web/
             crypto/Cargo.lock
           retention-days: 14
+      - name: Commit the tested module to this branch
+        if: github.event_name == 'push' && github.ref == 'refs/heads/e2ee'
+        working-directory: .
+        run: |
+          mkdir -p public/crypto
+          cp crypto/pkg-web/maata_crypto.js crypto/pkg-web/maata_crypto_bg.wasm public/crypto/
+          (cd public/crypto && sha256sum maata_crypto.js maata_crypto_bg.wasm > SHA256SUMS && cat SHA256SUMS)
+          git add public/crypto crypto/Cargo.lock
+          git diff --cached --quiet && exit 0
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'Build encryption module'
+          git push origin HEAD:e2ee
