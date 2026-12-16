@@ -1,4 +1,5 @@
 import * as secure from '/secure.js';
+import { homeHtml, startHome } from '/home.js';
 
 // Maata client. Rendering is split into regions and a region is only rewritten when its
 // markup changes, so updates never steal focus, drop typed text or move the scroll position.
@@ -13,6 +14,32 @@ let me = null, state = null, history = [], initialized = false, expired = false,
 let tab = 'Discover', peer = null, search = '', joinError = '', sending = false;
 let picked = null; // the one message whose delete option is showing
 const drafts = new Map();
+
+/* ---------- Invite links ---------- */
+// The code sits after the # so that it is never sent to the server just by opening the link.
+const codeFrom = text => (String(text || '').match(/invite=([\w-]+)/)?.[1] || String(text || '')).trim();
+const inviteLink = code => `${server || location.origin}/#invite=${code}`;
+let invited = /^#invite=/.test(location.hash) ? codeFrom(location.hash) : '';
+function takeInvite() {
+  if (!/^#invite=/.test(location.hash)) return;
+  invited = codeFrom(location.hash);
+  clearAddress(me ? '' : '#join');
+  if (me) toast('You already have an account here. This link is for someone new.');
+  else { root._html = null; renderJoin(); }
+}
+const clearAddress = (hash = '') => window.history.replaceState(null, '', location.pathname + hash);
+// Visitors on the website start at the homepage. Invite links, the installed app and the Home Screen icon go straight to joining.
+const installed = server || navigator.standalone || matchMedia('(display-mode: standalone)').matches;
+const atHome = () => !installed && !joinError && location.hash !== '#join';
+window.addEventListener('hashchange', () => { takeInvite(); if (!me) { renderJoin(); scrollTo(0, 0); } });
+async function share(code) {
+  const data = { title: 'Maata', text: 'Join me on Maata. This link works once, for 7 days.', url: inviteLink(code) };
+  if (navigator.share) { try { await navigator.share(data); } catch (e) { if (e.name !== 'AbortError') throw e; } return; }
+  await navigator.clipboard.writeText(data.url);
+  toast('Link copied.');
+}
+// On iPhone, Safari and the Home Screen icon keep separate accounts.
+const iphoneBrowser = /iPhone|iPad/.test(navigator.userAgent) && !navigator.standalone && !server;
 
 /* ---------- Appearance ---------- */
 const darkPhone = matchMedia('(prefers-color-scheme: dark)');
@@ -203,6 +230,7 @@ async function forget() {
   me = null; state = null; history = []; peer = null; initialized = false; expired = false; tab = 'Discover'; search = '';
   drafts.clear();
   network('Not signed in');
+  clearAddress('#join');
   tabs?.postMessage('session');
 }
 
@@ -305,10 +333,20 @@ function toast(text, kind = 'info') {
 const friendly = e => e.status || e.code ? e.message : 'Could not reach the server. Check your connection and try again.';
 
 function renderJoin() {
-  secure.warm();
   document.body.classList.remove('signed-in', 'in-chat');
+  document.body.classList.toggle('at-home', atHome());
+  if (atHome()) {
+    document.title = 'Maata: text chat that starts with yes';
+    if (patch(root, homeHtml)) startHome(root);
+    return;
+  }
+  secure.warm();
   document.title = 'Maata — say hello';
-  patch(root, `<section class="welcome stack"><span class="brand-mark large" aria-hidden="true">${$('.brand-mark').innerHTML}</span><h1>Every connection begins with hello.</h1><p class="lead">No email. No password. Just conversations.</p>${joinError ? `<div class="error" role="alert">${esc(joinError)}</div>` : ''}<form id="join" class="stack card"><label>Username<input name="name" required minlength="2" maxlength="24" autocomplete="off" placeholder="e.g. BlueSky"></label>${config.inviteRequired ? '<label>Invitation code<input name="invite" required autocomplete="off" maxlength="256"></label>' : ''}<label class="check"><input type="checkbox" name="adult" required><span>I confirm I am 18 or older.</span></label><label class="check"><input type="checkbox" name="agree" required><span>I agree to the private test rules: respect others, no harassment, no sharing sensitive information. Encryption is new and hasn’t been independently reviewed.</span></label><button>Get started</button></form><small>No identity recovery. Private engineering test.</small></section>`);
+  const fresh = patch(root, `<section class="welcome stack"><span class="brand-mark large" aria-hidden="true">${$('.brand-mark').innerHTML}</span><h1>Every connection begins with hello.</h1><p class="lead">No email. No password. Just conversations.</p>${joinError ? `<div class="error" role="alert">${esc(joinError)}</div>` : ''}<form id="join" class="stack card"><label>Username<input name="name" required minlength="2" maxlength="24" autocomplete="off" placeholder="e.g. BlueSky"></label>${config.inviteRequired ? '<label>Invitation code or link<input name="invite" required autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="256"></label>' + (invited && iphoneBrowser ? `<div class="hint"><b>Want Maata on your Home Screen?</b> Do that first: tap Share, then Add to Home Screen. Copy your code, open Maata from the new icon and paste it there.<button type="button" class="secondary" id="copyCode">Copy my code</button></div>` : '') : ''}<label class="check"><input type="checkbox" name="adult" required><span>I confirm I am 18 or older.</span></label><label class="check"><input type="checkbox" name="agree" required><span>I agree to the private test rules: respect others, no harassment, no sharing sensitive information. Encryption is new and hasn’t been independently reviewed.</span></label><button>Get started</button></form><p class="after">Your account lives on this device only. There is no password and no way to recover it.${installed ? '' : ' <a href="#">What is Maata?</a>'}</p></section>`);
+  const field = root.querySelector('[name=invite]');
+  if (fresh && field && invited) field.value = invited;
+  const copy = $('#copyCode');
+  if (copy) copy.onclick = async () => { await navigator.clipboard.writeText(invited); copy.textContent = 'Copied'; };
 }
 
 function bannerHtml() {
@@ -346,6 +384,7 @@ function contentHtml(open, counts) {
   return `<h1>Your profile</h1><div class="identity">${avatar(me.name)}<div><b>${esc(me.name)}</b><p>Anonymous account</p></div></div>
     <div class="group"><h2>Availability</h2>${choice('visibility', me.visibility === 'offline' ? 'invisible' : me.visibility, [['available', 'Available'], ['busy', 'Busy'], ['invisible', 'Invisible']], restricted() || expired)}</div>
     <div class="group"><h2>Appearance</h2>${choice('theme', theme(), [['light', 'Light'], ['dark', 'Dark'], ['system', 'Match phone']])}</div>
+    ${invitesHtml()}
     <div class="group"><div class="row spread"><h2>Strikes</h2><span class="strikes" role="img" aria-label="${strikes} of 3 strikes">${[0, 1, 2].map(i => `<i ${i < strikes ? 'class="on"' : ''}></i>`).join('')}</span></div><p>${strikes ? `${strikes} of 3. Three strikes closes the account.` : 'None. Moderators add one only after confirming a report.'}</p>${strikes === 1 && me.sanction ? `<div class="warning">A moderator confirmed a report: ${esc(me.sanction.reason.toLowerCase())}. A second strike pauses your account for 24 hours.</div>` : ''}</div>
     <div class="group"><h2>Blocked people</h2>${(state?.blocked || []).map(x => `<div class="person flat">${avatar(x.name)}<div class="grow"><b>${esc(x.name)}</b></div>${btn('Unblock', 'unblock', x.id)}</div>`).join('') || '<p>You haven’t blocked anyone.</p>'}</div>
     <div class="group"><h2>Chat history</h2><p>${history.length} ${history.length === 1 ? 'message' : 'messages'} saved on this device only.</p><div class="actions">${btn('Keep it on this device', 'persist')}${btn('Clear history', 'clear', '', 'danger')}</div></div>
@@ -360,6 +399,14 @@ function keepAtEnd(t) {
   threadSize?.disconnect();
   threadSize = new ResizeObserver(() => { if (pinned) t.scrollTop = t.scrollHeight; });
   threadSize.observe(t);
+}
+const days = t => { const n = Math.ceil((t - Date.now()) / 86400000); return n <= 1 ? 'Works until tomorrow' : `Works for ${n} more days`; };
+function invitesHtml() {
+  const i = me.invites;
+  if (!config.inviteRequired || !i || restricted() || expired) return '';
+  const waiting = i.from > Date.now();
+  const note = waiting ? `You can invite people from ${when(i.from)}, ${clock(i.from)}.` : i.left ? `You can invite ${i.left} more ${i.left === 1 ? 'person' : 'people'}. Each link works once, for 7 days.` : i.open.length ? 'Share the links below, or cancel one to make another.' : 'You have used all your invitations.';
+  return `<div class="group"><h2>Invite people</h2><p>${note}</p>${i.open.map(x => `<div class="person flat"><div class="grow"><b>Invite link</b><p class="muted">${days(x.until)}</p></div>${btn('Share', 'share', x.code)}${btn('Cancel', 'uninvite', x.code, 'link')}</div>`).join('')}${i.joined ? `<p class="muted">${i.joined} ${i.joined === 1 ? 'person has' : 'people have'} joined through you. Moderators can see who invited whom.</p>` : ''}${!waiting && i.left ? btn('Create invite link', 'invite', '', 'primary') : ''}</div>`;
 }
 function renderDetail() {
   const detail = $('#detail');
@@ -421,6 +468,7 @@ function render() {
     root._html = null;
     patch(root, `<div id="banner"></div><div class="layout"><nav id="nav" class="nav" aria-label="Main navigation"><span class="nav-pill" aria-hidden="true"></span>${tabNames.map(t => `<button type="button" data-action="tab" data-id="${t}">${icons[t]}<span>${t}</span><span class="count"></span></button>`).join('')}</nav><section id="content" class="card stack"></section><section id="detail" class="card detail stack" aria-label="Conversation"></section></div>`);
   }
+  document.body.classList.remove('at-home');
   document.body.classList.add('signed-in');
   document.body.classList.toggle('in-chat', Boolean(peer));
   patch($('#banner'), bannerHtml());
@@ -544,6 +592,9 @@ const actions = {
   async 'delete-msg'(id) { picked = null; await removeMessages([id]); render(); },
   async 'clear-peer'(id) { if (await ask('Clear your copy?', `This removes the messages from this device. ${user(id).name} keeps their copy.`, 'Clear my copy')) { await removeMessages(convo(id).map(m => m.id)); render(); } },
   async clear() { if (await ask('Clear all chat history?', 'This removes every message from this device. Other people keep their copies.', 'Clear history')) { await removeMessages(history.map(m => m.id)); render(); } },
+  async invite() { const { code } = await api('invite', {}); await refresh(); await share(code).catch(() => toast('Link created. Tap Share to send it.')); },
+  share,
+  async uninvite(code) { if (await ask('Cancel this link?', 'It will stop working. You can make a new one.', 'Cancel link')) { await api('uninvite', { code }); await refresh(); } },
   async persist() { toast(await navigator.storage?.persist?.() ? 'Done. Your browser will try to keep your chats.' : 'Your browser didn’t allow it. It may clear chats if space runs low.'); },
   async restart() { if (await ask('Start again?', 'You’ll choose a new username. Chat history saved on this device is deleted.', 'Delete history and start')) { if (expired === 'keys') await api('delete', {}).catch(() => {}); await forget(); joinError = ''; render(); } },
   async delete() {
@@ -572,9 +623,11 @@ root.addEventListener('submit', async e => {
     const submit = e.target.querySelector('button');
     submit.disabled = true;
     try {
-      const r = await secure.createDevice(device => api('register', { name: f.get('name'), adult: f.has('adult'), agree: f.has('agree'), invite: f.get('invite'), ...device }));
+      const r = await secure.createDevice(device => api('register', { name: f.get('name'), adult: f.has('adult'), agree: f.has('agree'), invite: codeFrom(f.get('invite')), ...device }));
       token = r.token; me = r.user; initialized = false; expired = false; joinError = '';
       localStorage.setItem('maata.session', token);
+      invited = '';
+      clearAddress();
       tabs?.postMessage('session');
       connectSocket();
       await refresh();
@@ -635,12 +688,14 @@ function fit() {
 }
 if (window.visualViewport) { fit(); for (const e of ['resize', 'scroll']) visualViewport.addEventListener(e, fit); }
 
+if (invited) clearAddress('#join');
 try { config = await api('config'); } catch {}
 if (token) {
   try { me = JSON.parse(localStorage.getItem('maata.profile')); if (me) { await load(); initialized = true; } } catch { me = null; }
   await refresh();
 }
 render();
+if (invited && me) { invited = ''; clearAddress(); toast('You already have an account here. This link is for someone new.'); }
 connectSocket();
 let lastRefresh = Date.now();
 setInterval(() => {

@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.7.0
+
+### Added
+- Homepage for visitors, with a request you can try. Invite links go straight to joining; members go straight to their chats.
+- Invite links. Each member can have three. A link works once, expires after 7 days and can be cancelled. The code sits after the # in the address, so opening a link does not send it anywhere.
+- People who joined through a member wait one day before inviting others. Unused links stop working if their creator is suspended or deletes the account.
+- Moderators can create links, and see who invited a reported person and whom that person invited.
+- On iPhone, an invite page explains adding Maata to the Home Screen before signing up.
+
+### Decided
+- Maata is text only. Photos, videos, files and calls are not planned. This replaces "moderated photos" in the v0.2 specification backlog.
+
 ## 0.6.0
 
 ### Added

@@ -7,6 +7,9 @@ async function snap(page,name){
 }
 const nav=(page,name)=>page.getByRole('navigation',{name:'Main navigation'}).getByRole('button',{name,exact:false});
 const card=(page,name)=>page.locator('.person').filter({hasText:name});
+test('homepage',async({page})=>{
+  await mockSession(page,'home');await expect(page.getByRole('heading',{name:'Nobody can message you until you say yes.'})).toBeVisible();await snap(page,'00-home');
+});
 test('welcome and age declaration',async({page})=>{
   await mockSession(page,'welcome');await expect(page.getByRole('heading',{name:'Every connection begins with hello.'})).toBeVisible();
   await expect(page.getByRole('checkbox',{name:'I confirm I am 18 or older.'})).toBeVisible();await snap(page,'01-welcome-age');

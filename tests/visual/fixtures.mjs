@@ -12,7 +12,7 @@ export async function mockSession(page, screen='discover') {
   if (screen==='chat') {state.requests=[request(people[0],'accepted')];}
   if (screen==='empty') state.people=[];
   if (screen==='suspended') {state.me.strikes=3;state.people=[];state.me.sanction={reason:'Harassment',time:fixedTime};}
-  if (screen!=='welcome') await page.addInitScript(({me,messages})=>{localStorage.setItem('maata.session','synthetic-visual-token');localStorage.setItem('maata.profile',JSON.stringify(me));
+  if (!['welcome','home'].includes(screen)) await page.addInitScript(({me,messages})=>{localStorage.setItem('maata.session','synthetic-visual-token');localStorage.setItem('maata.profile',JSON.stringify(me));
     // A device that already has keys and, on the chat screen, two opened messages.
     const r=indexedDB.open('maata-local',2);r.onupgradeneeded=()=>{const m=r.result.createObjectStore('messages',{keyPath:'id'}),d=r.result.createObjectStore('device');d.put('synthetic','account');for(const x of messages)m.put(x);};r.onsuccess=()=>r.result.close();},{me:state.me,messages:screen==='chat'?messages:[]});
   await page.routeWebSocket('**/realtime',ws=>ws.onMessage(raw=>{const m=JSON.parse(String(raw));if(m.type==='auth')ws.send(JSON.stringify({type:'ready'}));}));
@@ -25,5 +25,5 @@ export async function mockSession(page, screen='discover') {
     if(path==='/api/admin/reports'&&method==='GET')return json({reports:[{id:'R-1001',reporter:'test-a',target:'test-b',reason:'Harassment',status:'pending',reporterName:'SkyWalker',targetName:'Moonlight',targetStrikes:1,targetPast:[{reason:'Spam or scam',status:'strike',reviewed:fixedTime-86400000}],time:fixedTime,evidence:[message('report-1','test-b','test-a','Synthetic reported text',fixedTime)]}]});
     return json({error:'Unexpected visual fixture API: '+path},400);
   });
-  await page.goto(screen==='admin'?'/admin.html':'/');
+  await page.goto(screen==='admin'?'/admin.html':screen==='welcome'?'/#join':'/');
 }

@@ -19,7 +19,7 @@ async function join(browser, url, name, native) {
   return p;
 }
 test('installed app chats with a web user and handles the Android back button', async ({ browser, baseURL }) => {
-  const app = await join(browser, APP, 'App', true), web = await join(browser, baseURL, 'Web');
+  const app = await join(browser, APP, 'App', true), web = await join(browser, baseURL + '/#join', 'Web');
   await app.locator('.person', { hasText: web.name }).getByRole('button', { name: 'Say hello' }).tap();
   await web.locator('#nav [data-id=Requests]').tap();
   await web.getByRole('button', { name: 'Accept' }).tap();

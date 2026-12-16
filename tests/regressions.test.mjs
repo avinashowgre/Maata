@@ -192,7 +192,7 @@ test('app bundle: https only, no moderation page, Android backup disabled', asyn
     await assert.rejects(build('http://chat.example.com', www));
     await assert.rejects(build('', www));
     await build('https://chat.example.com', www);
-    assert.deepEqual((await readdir(www)).sort(), ['app.js', 'crypto', 'icon-192.png', 'icon-512.png', 'index.html', 'secure.js', 'style.css']);
+    assert.deepEqual((await readdir(www)).sort(), ['app.js', 'crypto', 'home.js', 'icon-192.png', 'icon-512.png', 'index.html', 'secure.js', 'style.css']);
     assert.match(await readFile(path.join(www, 'index.html'), 'utf8'), /connect-src 'self' https:\/\/chat\.example\.com wss:\/\/chat\.example\.com/);
     const main = path.join(dir, 'main');
     await mkdir(main);
@@ -204,5 +204,58 @@ test('app bundle: https only, no moderation page, Android backup disabled', asyn
     const xml = await readFile(path.join(main, 'AndroidManifest.xml'), 'utf8');
     assert.equal(xml.match(/allowBackup="false"/g).length, 1);
     assert.equal(xml.match(/dataExtractionRules=/g).length, 1);
+  } finally { await rm(dir, { recursive: true, force: true }); }
+});
+
+test('invite links: single use, limited, delayed for new people, and dead once their creator is suspended', { skip: haveWs ? false : 'Install optional ws dependency to run this test' }, async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'maata-')), origin = 'https://maata.example', own = ['operator-code-number-one-1', 'operator-code-number-two-2'];
+  const env = { MAATA_MODE: 'pilot', MAATA_ORIGIN: origin, MAATA_REQUIRE_WS: '1', MAATA_DB: path.join(dir, 's.db'), MAATA_STORAGE_KEY: 'ab'.repeat(32), MAATA_INVITES: own.join(','), MAATA_TRUST_PROXY: '1' };
+  let kept, n = 0;
+  try {
+    await withServer(env, async ({ call }) => {
+      const at = { Origin: origin, 'X-Forwarded-For': '9.9.9.9' };
+      const post = (p, b, t) => call(p, b, t, at);
+      const join = async invite => { const d = device(), [s, r] = await post('register', { name: 'Member ' + n++, adult: true, agree: true, invite, ...d.public() }); return [s, r.user && { id: r.user.id, token: r.token, d }]; };
+      const mine = async u => (await call('state', undefined, u.token))[1].me.invites;
+      const [, ann] = await join(own[0]);
+      assert.deepEqual(await mine(ann), { left: 3, from: 0, open: [], joined: 0 });
+      const codes = [];
+      for (let i = 0; i < 3; i++) codes.push((await post('invite', {}, ann.token))[1].code);
+      assert.equal((await post('invite', {}, ann.token))[0], 409);
+      // Cancelling frees a place; nobody else can cancel it.
+      const [, bob] = await join(codes[0]);
+      assert.equal((await post('uninvite', { code: codes[1] }, bob.token))[0], 404);
+      assert.equal((await post('uninvite', { code: codes[1] }, ann.token))[0], 200);
+      assert.equal((await join(codes[1]))[0], 403);
+      // Used once only, and the code is not shown again.
+      assert.equal((await join(codes[0]))[0], 403);
+      const after = await mine(ann);
+      assert.deepEqual([after.left, after.joined, after.open.map(x => x.code)], [1, 1, [codes[2]]]);
+      // Someone who was invited waits a day.
+      assert.equal((await post('invite', {}, bob.token))[0], 403);
+      assert.ok((await mine(bob)).from > Date.now() + 23 * 3600000);
+      // Suspending Ann kills her open link, and the moderator sees who came in through her.
+      await post('request', { target: bob.id }, ann.token); await post('decision', { target: ann.id, action: 'accept' }, bob.token);
+      await post('report', { target: ann.id, reason: 'Threats', evidence: [ann.d.sign(ann.id, bob.id, 'bad')] }, bob.token);
+      const r = (await call('admin/reports', undefined, ADMIN))[1].reports[0];
+      assert.deepEqual([r.targetInvitedBy, r.targetInvited], [null, [{ name: 'Member 1', strikes: 0 }]]);
+      assert.equal((await post('admin/resolve', { id: r.id, action: 'emergency', note: 'Confirmed' }, ADMIN))[0], 200);
+      assert.equal((await join(codes[2]))[0], 403);
+      assert.equal((await post('invite', {}, ann.token))[0], 403);
+      // Operator links.
+      assert.equal((await post('admin/invites', { count: 2 }, bob.token))[0], 403);
+      assert.equal((await post('admin/invites', { count: 21 }, ADMIN))[0], 400);
+      const [s, made] = await post('admin/invites', { count: 2 }, ADMIN);
+      assert.equal(s, 201);
+      const [joined, cat] = await join(made.codes[0]);
+      assert.equal(joined, 201);
+      assert.equal((await mine(cat)).from, 0);
+      kept = made.codes;
+    });
+    await withServer(env, async ({ call }) => {
+      const at = { Origin: origin, 'X-Forwarded-For': '9.9.9.8' }, join = async invite => (await call('register', { name: 'Later ' + n++, adult: true, agree: true, invite, ...device().public() }, '', at))[0];
+      assert.equal(await join(kept[0]), 403);
+      assert.equal(await join(kept[1]), 201);
+    });
   } finally { await rm(dir, { recursive: true, force: true }); }
 });

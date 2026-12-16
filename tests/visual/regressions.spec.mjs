@@ -11,7 +11,7 @@ async function call(p, path, data) {
 async function join(browser, baseURL, name, opts = {}) {
   const c = await browser.newContext({ baseURL, serviceWorkers: 'block', extraHTTPHeaders: { 'X-Forwarded-For': `10.0.0.${n++}` }, ...opts }), p = await c.newPage();
   p.on('dialog', d => d.accept());
-  await p.goto('/');
+  await p.goto('/#join');
   p.name = `${name}_${Date.now().toString(36)}${n++}`;
   await p.getByRole('textbox', { name: 'Username' }).fill(p.name);
   for (const x of await p.getByRole('checkbox').all()) await x.check();
@@ -149,7 +149,7 @@ test('an ended session can be read and then restarted', async ({ browser, baseUR
 test('join error keeps what was typed', async ({ browser, baseURL }) => {
   const a = await join(browser, baseURL, 'Dup');
   const p = await (await browser.newContext({ baseURL })).newPage();
-  await p.goto('/');
+  await p.goto('/#join');
   await p.getByRole('textbox', { name: 'Username' }).fill(a.name);
   for (const x of await p.getByRole('checkbox').all()) await x.check();
   await p.getByRole('button', { name: 'Get started' }).click();

@@ -15,11 +15,10 @@ export async function build(address, out) {
   let html = await readFile(path.join(pub, 'index.html'), 'utf8');
   const swap = (from, to) => { if (!html.includes(from)) throw Error('public/index.html changed; update build-web.mjs: ' + from); html = html.replace(from, to); };
   swap('<link rel="manifest" href="/manifest.webmanifest">', `<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; connect-src 'self' ${server} ${socket}; object-src 'none'; base-uri 'none'"><meta name="maata-server" content="${server}">`);
-  swap(' · <a href="/mockups.html">Design gallery</a>', '');
   await rm(out, { recursive: true, force: true });
   await mkdir(out, { recursive: true });
   // Only the chat client ships in the app: no moderation page, design gallery or service worker.
-  for (const f of ['app.js', 'secure.js', 'crypto/maata_crypto.js', 'crypto/maata_crypto_bg.wasm', 'style.css', 'icon-192.png', 'icon-512.png']) await cp(path.join(pub, f), path.join(out, f));
+  for (const f of ['app.js', 'secure.js', 'home.js', 'crypto/maata_crypto.js', 'crypto/maata_crypto_bg.wasm', 'style.css', 'icon-192.png', 'icon-512.png']) await cp(path.join(pub, f), path.join(out, f));
   await writeFile(path.join(out, 'index.html'), html);
   return server;
 }

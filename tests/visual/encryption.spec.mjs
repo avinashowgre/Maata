@@ -7,7 +7,7 @@ async function join(browser, baseURL, name) {
   p.on('request', r => p.wire.push(r.postData() || ''));
   p.on('response', async r => { if (r.url().includes('/api/')) p.wire.push(await r.text().catch(() => '')); });
   p.on('websocket', ws => { ws.on('framesent', f => p.wire.push(String(f.payload))); ws.on('framereceived', f => p.wire.push(String(f.payload))); });
-  await p.goto('/');
+  await p.goto('/#join');
   p.name = `${name}_${Date.now().toString(36)}${n++}`;
   await p.getByRole('textbox', { name: 'Username' }).fill(p.name);
   for (const x of await p.getByRole('checkbox').all()) await x.check();
