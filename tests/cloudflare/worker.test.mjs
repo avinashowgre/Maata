@@ -30,7 +30,7 @@ test('accounts, chats and waiting messages survive a full restart', async () => 
     assert.equal((await call('admin/reports', undefined, 'synthetic-visual-test-admin', { Origin: origin }))[1].reports.length, 1);
     // The wrong storage key must never open the data or start empty over it.
     await w.stop();
-    w = await startWorker({ port, state: w.dir, vars: { MAATA_STORAGE_KEY: 'cd'.repeat(32) } });
+    w = await startWorker({ port, state: w.dir, broken: true, vars: { MAATA_STORAGE_KEY: 'cd'.repeat(32) } });
     assert.ok((await fetch(`${origin}/api/state`, { headers: { Authorization: 'Bearer ' + b.token } })).status >= 500);
     await w.stop();
     w = await startWorker({ port, state: w.dir });

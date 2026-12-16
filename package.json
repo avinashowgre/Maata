@@ -11,7 +11,7 @@
     "test:visual:ui": "playwright test --ui",
     "test:visual:report": "playwright show-report",
     "test:e2e": "playwright test --project=live-flow",
-    "test:cloudflare": "node --test tests/cloudflare/*.test.mjs",
+    "test:cloudflare": "node --test --test-reporter=tap tests/cloudflare/*.test.mjs",
     "build": "node scripts/build.mjs",
     "build:app": "node mobile/scripts/build-web.mjs",
     "check": "node scripts/check.mjs",

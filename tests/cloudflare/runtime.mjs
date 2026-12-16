@@ -3,7 +3,7 @@ import { spawn } from 'node:child_process';
 import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-export async function startWorker({ port, appOrigins = 'https://localhost', state, vars = {} }) {
+export async function startWorker({ port, appOrigins = 'https://localhost', state, vars = {}, broken = false }) {
   const all = { MAATA_OPEN_TEST: '1', MAATA_STORAGE_KEY: 'ab'.repeat(32), MAATA_ADMIN_TOKEN: 'synthetic-visual-test-admin', MAATA_INVITES: '', MAATA_APP_ORIGINS: appOrigins, ...vars };
   const dir = state || await mkdtemp(path.join(tmpdir(), 'maata-worker-'));
   const child = spawn(process.execPath, ['node_modules/wrangler/bin/wrangler.js', 'dev', '--port', String(port), '--ip', '127.0.0.1', '--inspector-port', String(port + 1000), '--persist-to', dir, '--show-interactive-dev-session=false', ...Object.entries(all).flatMap(([k, v]) => ['--var', `${k}:${v}`])],
@@ -22,7 +22,7 @@ export async function startWorker({ port, appOrigins = 'https://localhost', stat
     if (child.exitCode !== null) break;
     try {
       const r = await fetch(`http://127.0.0.1:${port}/api/config`);
-      if (r.headers.get('content-type')?.includes('json')) return { stop, dir, log: () => log };
+      if (broken || r.headers.get('content-type')?.includes('json')) return { stop, dir, log: () => log };
       const page = await r.text();
       if (i > 60) { await stop(); throw Object.assign(Error(`Unexpected reply ${r.status}: ${page.replace(/<style[\s\S]*?<\/style>|<script[\s\S]*?<\/script>|<[^>]+>/g, ' ').replace(/\s+/g, ' ').slice(0, 900)}\n${log}`), { fatal: true }); }
     } catch (e) { if (e.fatal) throw e; }
